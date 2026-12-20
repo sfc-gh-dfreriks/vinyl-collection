@@ -88,7 +88,7 @@
   <section id="view">
     <div style="display:flex;gap:8px;margin-bottom:10px">
       <input type="search" id="q" placeholder="Search" style="flex:1">
-      <select id="sort"><option value="artist">Artist</option><option value="album">Album</option><option value="recent">Recently added</option><option value="year">Year</option></select>
+      <select id="sort"><option value="recent">Recently added</option><option value="artist">Artist</option><option value="album">Album</option><option value="year">Year</option></select>
     </div>
     <div class="bar" id="genres"></div>
     <div class="count" id="count"></div>
@@ -165,13 +165,14 @@ function renderGenres() {
   $("fGenre").innerHTML = `<option value="">Choose genre…</option>` + list.map(([g]) => g).sort().map(g => `<option>${esc(g)}</option>`).join("");
   $("fGenre").value = cur;
 }
+const addedAt = r => r.id?.startsWith("n") ? +r.id.slice(1) : 0;
 function renderGrid() {
   const q = $("q").value.toLowerCase().trim(), s = $("sort").value;
   let rows = all().filter(r => (genre === "All" || r.genre === genre) &&
     (!q || (r.artist + " " + r.album).toLowerCase().includes(q)));
   const key = r => r.artist.replace(/^the /i, "").toLowerCase();
   rows.sort(s === "album" ? (a, b) => a.album.localeCompare(b.album)
-    : s === "recent" ? (a, b) => (b.added || "").localeCompare(a.added || "")
+    : s === "recent" ? (a, b) => (b.added || "").localeCompare(a.added || "") || addedAt(b) - addedAt(a)
     : s === "year" ? (a, b) => (a.year || "9999").localeCompare(b.year || "9999")
     : (a, b) => key(a).localeCompare(key(b)) || a.album.localeCompare(b.album));
   $("count").textContent = `${rows.length} record${rows.length === 1 ? "" : "s"}`;
@@ -660,7 +661,8 @@ $("tabEntry").onclick = () => mode("entry");
 $("genres").onclick = e => { const g = e.target.dataset.g; if (g) { genre = g; refresh(); } };
 $("grid").onclick = e => { const c = e.target.closest(".rec"); if (c) openRecord(c.dataset.id); };
 $("modal").onclick = e => { if (e.target.id === "modal") $("modal").classList.remove("on"); };
-$("q").oninput = renderGrid; $("sort").onchange = renderGrid;
+$("sort").value = localStorage.getItem("frerikVinylSort") || "recent";
+$("q").oninput = renderGrid; $("sort").onchange = () => { localStorage.setItem("frerikVinylSort", $("sort").value); renderGrid(); };
 $("find").onclick = findCover; $("save").onclick = save; $("export").onclick = exportData;
 $("autoL").checked = autoListen();
 $("autoL").onchange = () => localStorage.setItem("frerikVinylAutoListen", $("autoL").checked ? "on" : "off");
@@ -670,6 +672,8 @@ $("fAlbum").onkeydown = e => { if (e.key === "Enter") findCover(); };
 // Load: with a token read the live file from GitHub (no Pages deploy lag); otherwise the published copy
 (async () => {
   base = (token() && await ghGet(DATA).then(f => f && f.json).catch(() => null)) ||
+         await fetch(`https://api.github.com/repos/${REPO}/contents/${DATA}?ref=${BRANCH()}`, { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" })
+           .then(r => r.ok ? r.json() : Promise.reject()).catch(() => null) ||
          await fetch("collection.json", { cache: "no-cache" }).then(r => r.json());
   refresh(); mode(location.hash === "#add" ? "entry" : "view"); sync();
 })();
