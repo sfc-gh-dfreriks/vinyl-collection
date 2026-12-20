@@ -420,8 +420,23 @@ function checkDuplicate(artist, album) {
     <div class="t" style="white-space:normal">${esc(d.album)}</div><div class="a">${esc(d.artist)} · ${esc(d.genre)}</div>
     <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn" id="dupSkip" style="padding:8px 14px;font-size:14px">Skip, next album</button>
-      <button class="btn ghost" id="dupAdd" style="padding:8px 14px;font-size:14px">Add another copy</button></div></div></div>`;
+      <button class="btn ghost" id="dupFix" style="padding:8px 14px;font-size:14px">Update cover</button>
+      <button class="btn ghost" id="dupAdd" style="padding:8px 14px;font-size:14px">Add another copy</button></div>
+    <div id="dupFixRow" hidden style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="chip" id="dupUseFound">Use cover found below</button>
+      <button class="chip" id="dupPhoto">📷 Take photo</button>
+      <button class="chip" id="dupMore">Choose another…</button></div></div></div>`;
   $("dupSkip").onclick = () => { resetEntry(); nextAlbum(); toast("Skipped duplicate"); };
+  // Fix the existing record's art instead of adding a new entry
+  const updated = auto => { resetEntry(); if (auto) nextAlbum(); else $("hint").innerHTML = "Cover updated. Tap the mic for the next album."; };
+  $("dupFix").onclick = () => { $("dupFixRow").hidden = !$("dupFixRow").hidden; };
+  $("dupUseFound").onclick = () => {
+    if (!match?.cover) return toast($("preview").textContent.includes("Searching") ? "Still searching for a cover…" : "No cover found. Take a photo instead.");
+    if (match.cover === d.cover) return toast("That's already the cover");
+    setCover(d, match.cover); updated(true);
+  };
+  $("dupPhoto").onclick = () => takePhoto(url => { setCover(d, url); updated(false); });
+  $("dupMore").onclick = () => { const rec0 = d; resetEntry(); openRecord(rec0.id); fixCover(rec0); };
   $("dupAdd").onclick = () => { allowDup = true; $("dup").innerHTML = ""; toast("OK, will add a second copy"); };
 }
 
