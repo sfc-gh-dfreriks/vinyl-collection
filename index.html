@@ -97,6 +97,7 @@
 
   <section id="entry" hidden>
     <button class="mic" id="mic" title="Tap and say: Album by Artist">🎙</button>
+    <label class="hint" style="display:block;margin:-2px 0 6px;cursor:pointer"><input type="checkbox" id="autoL" checked> Listen again after each add</label>
     <div class="hint" id="hint">Tap and say <b>“Kind of Blue by Miles Davis”</b></div>
     <div class="fields">
       <div><label>Artist</label><input type="text" id="fArtist" autocomplete="off"></div>
@@ -376,10 +377,11 @@ function save() {
     cover: match?.cover || "", year: (match?.releaseDate || "").slice(0, 4), added: new Date().toISOString().slice(0, 10) });
   try { localStorage.setItem(LS, JSON.stringify(adds)); }
   catch { adds.pop(); return toast("Storage full. Export, then commit collection.json"); }
-  resetEntry(); refresh(); toast(`Added “${album}”`); sync();
+  resetEntry(); nextAlbum(); refresh(); toast(`Added “${album}”`); sync();
 }
 function resetEntry() {
   lookupSeq++;
+  if (!rec) $("hint").innerHTML = "Tap and say <b>“Kind of Blue by Miles Davis”</b>";
   $("fArtist").value = $("fAlbum").value = $("fGenre").value = ""; match = null; allowDup = false; $("dup").innerHTML = "";
   userGenre = false; $("gWhy").textContent = "";
   $("preview").innerHTML = `<div class="hint" style="margin:auto">Cover will appear here</div>`;
@@ -416,7 +418,7 @@ function checkDuplicate(artist, album) {
     <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn" id="dupSkip" style="padding:8px 14px;font-size:14px">Skip, next album</button>
       <button class="btn ghost" id="dupAdd" style="padding:8px 14px;font-size:14px">Add another copy</button></div></div></div>`;
-  $("dupSkip").onclick = () => { resetEntry(); toast("Skipped duplicate"); };
+  $("dupSkip").onclick = () => { resetEntry(); nextAlbum(); toast("Skipped duplicate"); };
   $("dupAdd").onclick = () => { allowDup = true; $("dup").innerHTML = ""; toast("OK, will add a second copy"); };
 }
 
@@ -477,8 +479,13 @@ $("mic").onclick = () => {
   const wasLive = !!rec;
   stopListening();
   if (wasLive) return $("hint").innerHTML = "Stopped. Tap to try again.";
-  // New attempt: clear the previous (possibly wrong) entry
-  resetEntry();
+  resetEntry();                                       // new attempt: clear the previous (possibly wrong) entry
+  startListening();
+};
+// Must be called synchronously inside a tap (iOS only allows the mic from a user gesture)
+function startListening(prompt = "Listening…", retried = false) {
+  if (!SR) return;
+  stopListening();
   const r = rec = new SR();
   r.lang = "en-US"; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
   r.onresult = e => {
@@ -496,10 +503,17 @@ $("mic").onclick = () => {
   r.onerror = e => stopListening(e.error === "not-allowed" || e.error === "service-not-allowed"
     ? "Microphone blocked. Allow it in browser settings." : "Didn't catch that. Tap to try again.");
   r.onend = () => { if (rec === r) stopListening(); };
-  try { r.start(); } catch { return stopListening("Mic busy. Tap again."); }
-  $("mic").classList.add("live"); $("hint").textContent = "Listening…";
-  recTimer = setTimeout(() => stopListening("Didn't hear anything. Tap to try again."), 10000);
-};
+  try { r.start(); }
+  catch {                                             // previous session still closing: one quick retry
+    rec = null;
+    if (!retried) return setTimeout(() => startListening(prompt, true), 300);
+    return stopListening("Mic busy. Tap the mic.");
+  }
+  $("mic").classList.add("live"); $("hint").textContent = prompt;
+  recTimer = setTimeout(() => stopListening("Didn't hear anything. Tap the mic for the next album."), 10000);
+}
+const autoListen = () => localStorage.getItem("frerikVinylAutoListen") !== "off";
+function nextAlbum() { if (autoListen()) startListening("Next album… listening"); }
 
 // ---------- Cloud save (commits to the GitHub repo) ----------
 // Pending changes live in localStorage (adds / covers / deleted) until a commit succeeds, so nothing is lost offline.
@@ -648,6 +662,8 @@ $("grid").onclick = e => { const c = e.target.closest(".rec"); if (c) openRecord
 $("modal").onclick = e => { if (e.target.id === "modal") $("modal").classList.remove("on"); };
 $("q").oninput = renderGrid; $("sort").onchange = renderGrid;
 $("find").onclick = findCover; $("save").onclick = save; $("export").onclick = exportData;
+$("autoL").checked = autoListen();
+$("autoL").onchange = () => localStorage.setItem("frerikVinylAutoListen", $("autoL").checked ? "on" : "off");
 $("fGenre").onchange = () => { userGenre = !!$("fGenre").value; $("gWhy").textContent = userGenre ? "· your choice" : ""; };
 $("fAlbum").onkeydown = e => { if (e.key === "Enter") findCover(); };
 
