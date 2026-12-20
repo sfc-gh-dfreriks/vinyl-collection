@@ -350,24 +350,48 @@ async function findCover() {
     $("snap").onclick = () => takePhoto(url => { match = { cover: url, collectionName: album, artistName: artist }; showPhoto(url); });
     return;
   }
-  // Re-check using the official names too (catches mis-heard speech)
-  if (!$("dup").innerHTML) checkDuplicate(match.artistName, match.collectionName);
-  if (!artist) $("fArtist").value = match.artistName;
-  if (!album) $("fAlbum").value = match.collectionName;
+  applyOfficialNames({ artist, album });
   const gg = await guessGenre($("fArtist").value.trim(), $("fAlbum").value.trim(), match);
   if (stale()) return;
   applyGenre(gg);
   renderMatch();
 }
+// Strip edition labels: "Kind Of Blue (Legacy Edition)", "Abbey Road - Remastered 2019", "Rumours [Deluxe]"
+const EDITION = /\b(edition|remaster(ed)?|deluxe|anniversary|expanded|legacy|mono|stereo|version|bonus|reissue|mix|cast recording|soundtrack|motion picture|original score)\b/i;
+const cleanTitle = t => (t || "")
+  .replace(/\s*[(\[]([^)\]]*)[)\]]/g, (m, inner) => EDITION.test(inner) ? "" : m)
+  .replace(/\s+[-–]\s+[^-–]*$/, m => EDITION.test(m) ? "" : m).trim();
+// Replace what was said/typed with the official names, when the match is clearly the same record
+function applyOfficialNames(said) {
+  const offArtist = match.artistName || "", offAlbum = cleanTitle(match.collectionName);
+  const sameRecord = !said.album || !said.artist || similar(said.album, offAlbum) >= .6 ||
+    (similar(said.artist, offArtist) >= .7 && similar(said.album, offAlbum) >= .4);
+  match.said = said; match.corrected = false;
+  if (!sameRecord) return;
+  // Keep your collection's own labels for compilations/cast albums ("Various Artists", "Original Cast Recording")
+  const artist = said.artist && GENERIC_ARTIST.test(said.artist) ? said.artist : offArtist || said.artist;
+  const album = offAlbum || said.album;
+  match.corrected = artist !== said.artist || album !== said.album;
+  $("fArtist").value = artist; $("fAlbum").value = album;
+  // Re-check duplicates with the corrected names (catches mis-heard speech)
+  if (match.corrected && !$("dup").innerHTML) checkDuplicate(artist, album);
+}
 function renderMatch() {
   $("preview").innerHTML = `<div class="cover"><img src="${esc(match.cover)}"></div>
-    <div><div class="t" style="white-space:normal">${esc(match.collectionName)}</div>
+    <div><div class="t" style="white-space:normal">${esc(cleanTitle(match.collectionName))}</div>
     <div class="a">${esc(match.artistName)}</div>
     <div class="a">${esc([match.primaryGenreName, (match.releaseDate || "").slice(0, 4)].filter(Boolean).join(" · "))}</div>
-    <div style="margin-top:6px"><button class="chip" id="useMatch">Use these names</button>
+    ${match.corrected ? `<div class="why" style="font-size:12px;color:var(--accent);margin-top:4px">Names corrected to match</div>` : ""}
+    <div style="margin-top:6px">${match.corrected && match.said
+        ? `<button class="chip" id="undoNames">Undo: “${esc([match.said.album, match.said.artist].filter(Boolean).join(" by "))}”</button>`
+        : `<button class="chip" id="useMatch">Use these names</button>`}
     <button class="chip" id="usePhoto">📷 Wrong cover? Take photo</button></div></div>`;
   $("usePhoto").onclick = () => takePhoto(url => { match.cover = url; showPhoto(url); });
-  $("useMatch").onclick = () => { $("fArtist").value = match.artistName; $("fAlbum").value = match.collectionName; };
+  if ($("useMatch")) $("useMatch").onclick = () => { applyOfficialNames({ artist: "", album: "" }); match.said = null; renderMatch(); };
+  if ($("undoNames")) $("undoNames").onclick = () => {
+    $("fArtist").value = match.said.artist; $("fAlbum").value = match.said.album;
+    match.corrected = false; renderMatch(); checkDuplicate(match.said.artist, match.said.album);
+  };
 }
 
 function save() {
@@ -653,9 +677,10 @@ async function chooseCandidate(c) {
     const dz = (await dzSearch(`${c.artist} ${c.title}`, 3)).find(h => similar(h.title, c.title) >= .8 && similar(h.artist?.name, c.artist) >= .7);
     if (dz) cover = dz.cover_xl;
   }
-  $("fArtist").value = c.artist; $("fAlbum").value = c.title;
-  match = { cover, collectionName: c.title, artistName: c.artist, releaseDate: c.year, primaryGenreName: "", photo: s.url };
-  allowDup = false; checkDuplicate(c.artist, c.title);
+  const title = cleanTitle(c.title);
+  $("fArtist").value = c.artist; $("fAlbum").value = title;
+  match = { cover, collectionName: title, artistName: c.artist, releaseDate: c.year, primaryGenreName: "", photo: s.url };
+  allowDup = false; checkDuplicate(c.artist, title);
   applyGenre(await guessGenre(c.artist, c.title, match));
   renderMatch();
 }
