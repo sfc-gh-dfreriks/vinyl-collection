@@ -572,7 +572,8 @@ async function doSync() {
     }
     throw new Error("conflict");
   } catch (e) {
-    setStatus("warn", e.status === 401 || e.status === 403 ? "Token problem · Fix" : `${pendingCount()} pending · retrying`);
+    const readOnly = e.status === 403 && /not accessible by personal access token/i.test(e.message);
+    setStatus("warn", readOnly ? "Token is read-only · Fix" : e.status === 401 || e.status === 403 ? "Token problem · Fix" : `${pendingCount()} pending · retrying`);
     if (!(e.status === 401 || e.status === 403)) setTimeout(sync, 30000);
   }
 }
@@ -591,11 +592,14 @@ function openSettings() {
       ${token() ? `<button class="btn ghost" id="tokClear">Disconnect</button>` : ""}
       <button class="btn ghost" id="tokClose">Close</button></div>
     <div class="hint" id="tokMsg" style="margin-top:10px">${token() ? "A token is saved on this device." : ""}</div>
-    ${localStorage.getItem("frerikVinylLastError") ? `<div class="hint" style="margin-top:8px;color:var(--accent)">Last error: ${esc(localStorage.getItem("frerikVinylLastError"))}</div>` : ""}
+    ${localStorage.getItem("frerikVinylLastError") ? `<div class="hint" style="margin-top:8px;color:var(--accent)">Last error: ${esc(localStorage.getItem("frerikVinylLastError"))}
+      ${/not accessible by personal access token/i.test(localStorage.getItem("frerikVinylLastError")) ? `<br><b>Fix:</b> on GitHub, edit this token → Permissions → Repository permissions → <b>Contents</b> → <b>Read and write</b> → Update. Then tap Test saved token.` : ""}</div>` : ""}
     ${token() ? `<div class="row" style="justify-content:flex-start"><button class="btn ghost" id="tokTest">Test saved token</button></div>` : ""}</div>`;
   $("modal").classList.add("on");
   $("tokClose").onclick = () => $("modal").classList.remove("on");
-  if ($("tokTest")) $("tokTest").onclick = async () => { $("tokMsg").textContent = "Testing…"; $("tokMsg").textContent = await diagnose(token()); };
+  if ($("tokTest")) $("tokTest").onclick = async () => { $("tokMsg").textContent = "Testing…"; const m = await diagnose(token()); $("tokMsg").textContent = m;
+    if (m.startsWith("✓") && pendingCount()) { localStorage.removeItem("frerikVinylLastError"); await sync();
+      $("tokMsg").textContent = localStorage.getItem("frerikVinylLastError") ? "✗ Still can't save. Contents must be Read and write." : "✓ Saved. Everything is up to date."; } };
   if ($("tokClear")) $("tokClear").onclick = () => { localStorage.removeItem("frerikVinylToken"); showStatus(); openSettings(); };
   $("tokSave").onclick = async () => {
     const t = $("tok").value.trim(); if (!t) return;
@@ -626,7 +630,7 @@ async function diagnose(t) {
   // Fine-grained tokens don't always report permissions, so do a real read of the data file
   const f = await fetch(`https://api.github.com/repos/${REPO}/contents/${DATA}?ref=${BRANCH()}`, { headers: h });
   if (!f.ok) return `✗ Can't read ${DATA} (${f.status}). Give the token Contents: Read and write.`;
-  return "✓ Token works: it can read and write vinyl-collection.";
+  return "✓ Token can read vinyl-collection. Make sure Contents is set to Read and write; that's confirmed on the first save.";
 }
 $("sync").onclick = openSettings;
 
