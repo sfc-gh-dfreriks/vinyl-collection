@@ -54,6 +54,7 @@
   .dup b { color:var(--accent); }
   .btn.cam { background:var(--accent); }
   .sync { font-size:12px; color:var(--mute); border:1px solid #333; border-radius:999px; padding:5px 10px; background:none; cursor:pointer; }
+  #syncNow.spin { opacity:.6; pointer-events:none; }
   .sync.ok { color:#7cc47c; border-color:#2f4f2f; } .sync.warn { color:var(--accent); border-color:var(--accent); }
   .settings { text-align:left; max-width:440px; width:100%; background:var(--card); border-radius:14px; padding:20px; }
   .settings input { width:100%; margin:6px 0 12px; } .settings ol { padding-left:18px; color:var(--mute); font-size:14px; line-height:1.6; }
@@ -78,6 +79,7 @@
 <header>
   <h1>Freriks Vinyl<span id="total"></span></h1>
   <button class="sync" id="sync" title="Cloud save settings">Not connected</button>
+  <button class="sync" id="syncNow" title="Upload pending changes and download the latest collection">⟳ Sync</button>
   <div class="tabs">
     <button id="tabView" class="on">Display</button>
     <button id="tabEntry">Add</button>
@@ -647,6 +649,40 @@ async function diagnose(t) {
   if (!f.ok) return `✗ Can't read ${DATA} (${f.status}). Give the token Contents: Read and write.`;
   return "✓ Token can read vinyl-collection. Make sure Contents is set to Read and write; that's confirmed on the first save.";
 }
+// Two-way sync: push anything pending, then pull the latest collection from GitHub
+async function fetchLatest() {
+  if (token()) return (await ghGet(DATA))?.json;
+  const r = await fetch(`https://api.github.com/repos/${REPO}/contents/${DATA}?ref=${BRANCH()}&t=${Date.now()}`,
+    { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" });   // t= defeats GitHub's 60s cache
+  if (!r.ok) throw new Error(`GitHub ${r.status}`);
+  return r.json();
+}
+let pulling = false;
+async function syncNow(quiet = false) {
+  if (pulling || !navigator.onLine) { if (!quiet && !navigator.onLine) toast("Offline. Changes will save when you're back online."); return; }
+  pulling = true; $("syncNow").classList.add("spin"); $("syncNow").textContent = "⟳ Syncing…";
+  const before = all().length;
+  try {
+    await sync();                                       // push first so the pull includes this device's changes
+    const latest = await fetchLatest();
+    if (latest) { base = latest; refresh(); }
+    localStorage.setItem("frerikVinylSynced", Date.now());
+    const n = all().length, pend = pendingCount(), diff = n - before;
+    if (!quiet) toast(pend ? `${pend} change${pend > 1 ? "s" : ""} still waiting to save` :
+      `✓ In sync · ${n} records${diff ? ` (${diff > 0 ? "+" : ""}${diff})` : ""}`);
+  } catch (e) { if (!quiet) toast(`Sync failed: ${e.message}`); }
+  finally { pulling = false; $("syncNow").classList.remove("spin"); showSynced(); }
+}
+function showSynced() {
+  const t = +localStorage.getItem("frerikVinylSynced");
+  $("syncNow").textContent = "⟳ Sync";
+  $("syncNow").title = t ? `Last synced ${new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Sync now";
+}
+$("syncNow").onclick = () => syncNow();
+// Catch up automatically when you come back to the app (at most once a minute)
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && Date.now() - (+localStorage.getItem("frerikVinylSynced") || 0) > 60000) syncNow(true);
+});
 $("sync").onclick = openSettings;
 
 // Wiring
@@ -672,10 +708,11 @@ $("fAlbum").onkeydown = e => { if (e.key === "Enter") findCover(); };
 // Load: with a token read the live file from GitHub (no Pages deploy lag); otherwise the published copy
 (async () => {
   base = (token() && await ghGet(DATA).then(f => f && f.json).catch(() => null)) ||
-         await fetch(`https://api.github.com/repos/${REPO}/contents/${DATA}?ref=${BRANCH()}`, { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" })
+         await fetch(`https://api.github.com/repos/${REPO}/contents/${DATA}?ref=${BRANCH()}&t=${Date.now()}`, { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" })
            .then(r => r.ok ? r.json() : Promise.reject()).catch(() => null) ||
          await fetch("collection.json", { cache: "no-cache" }).then(r => r.json());
   refresh(); mode(location.hash === "#add" ? "entry" : "view"); sync();
+  localStorage.setItem("frerikVinylSynced", Date.now()); showSynced();
 })();
 window.addEventListener("online", () => sync());
 window.addEventListener("hashchange", () => mode(location.hash === "#add" ? "entry" : "view"));
