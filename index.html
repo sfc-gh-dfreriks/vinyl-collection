@@ -49,6 +49,10 @@
   .btn { border:0; border-radius:10px; padding:13px 18px; font-size:16px; cursor:pointer; background:var(--fg); color:#111; font-weight:600; }
   .btn.ghost { background:none; color:var(--mute); border:1px solid #333; font-weight:400; }
   .row { display:flex; gap:10px; justify-content:center; margin-top:14px; flex-wrap:wrap; }
+  .dup { background:#3a2a12; border:1px solid var(--accent); border-radius:12px; padding:12px; margin-bottom:12px; text-align:left; display:flex; gap:12px; align-items:center; }
+  .dup .cover { width:64px; flex:0 0 64px; }
+  .dup b { color:var(--accent); }
+  .btn.cam { background:var(--accent); }
   .recent { margin-top:28px; text-align:left; }
   .recent div { padding:8px 0; border-bottom:1px solid #222; font-size:14px; display:flex; justify-content:space-between; gap:8px; }
   .recent small { color:var(--mute); }
@@ -92,6 +96,8 @@
       <div><label>Album</label><input type="text" id="fAlbum" autocomplete="off"></div>
       <div><label>Genre</label><select id="fGenre"></select></div>
     </div>
+    <div id="dup"></div>
+    <input type="file" id="cam" accept="image/*" capture="environment" hidden>
     <div class="preview" id="preview"><div class="hint" style="margin:auto">Cover will appear here</div></div>
     <div class="row">
       <button class="btn ghost" id="find">Find cover</button>
@@ -170,11 +176,12 @@ function openRecord(id) {
   $("sheet").innerHTML = `<div class="cover">${coverHtml(r)}</div><h2>${esc(r.album)}</h2>
     <div class="a" style="font-size:16px">${esc(r.artist)}</div>
     <div class="hint" style="margin-top:8px">${esc(r.genre)}${r.year ? " · " + esc(r.year) : ""}</div>
-    <div class="row"><button class="btn ghost" id="del">Remove</button><button class="btn ghost" id="fix">Fix cover</button><button class="btn" id="close">Close</button></div>
+    <div class="row"><button class="btn ghost" id="del">Remove</button><button class="btn ghost" id="fix">Fix cover</button><button class="btn ghost" id="photo">📷 Photo</button><button class="btn" id="close">Close</button></div>
     <div class="row" id="alts"></div>`;
   $("modal").classList.add("on");
   $("close").onclick = () => $("modal").classList.remove("on");
   $("fix").onclick = () => fixCover(r);
+  $("photo").onclick = () => takePhoto(url => setCover(r, url));
   $("del").onclick = () => {
     if (!confirm(`Remove “${r.album}”?`)) return;
     if (adds.some(a => a.id === id)) { adds = adds.filter(a => a.id !== id); localStorage.setItem(LS, JSON.stringify(adds)); }
@@ -203,13 +210,15 @@ async function fixCover(r) {
   $("alts").innerHTML = urls.length ? urls.map(u => `<img src="${esc(u)}" data-u="${esc(u)}" onerror="this.remove()"
       style="width:72px;height:72px;object-fit:cover;border-radius:4px;cursor:pointer">`).join("")
     : `<div class="hint">No alternatives found</div>`;
-  $("alts").onclick = e => {
-    const u = e.target.dataset?.u; if (!u) return;
-    const a = adds.find(x => x.id === r.id);
+  $("alts").onclick = e => { const u = e.target.dataset?.u; if (u) setCover(r, u.replace("front-250", "front-500")); };
+}
+function setCover(r, u) {
+  const a = adds.find(x => x.id === r.id);
+  try {
     if (a) { a.cover = u; localStorage.setItem(LS, JSON.stringify(adds)); }
-    else { covers[r.id] = u.replace("front-250", "front-500"); localStorage.setItem(LS_COV, JSON.stringify(covers)); }
-    $("modal").classList.remove("on"); refresh(); toast("Cover updated");
-  };
+    else { covers[r.id] = u; localStorage.setItem(LS_COV, JSON.stringify(covers)); }
+  } catch { return toast("Storage full. Export, then commit collection.json"); }
+  $("modal").classList.remove("on"); refresh(); toast("Cover updated");
 }
 
 // ---------- Entry ----------
@@ -274,12 +283,21 @@ function deezerJsonp(path) {
 async function findCover() {
   const artist = $("fArtist").value.trim(), album = $("fAlbum").value.trim();
   if (!artist && !album) return;
+  allowDup = false;
+  checkDuplicate(artist, album);
   $("preview").innerHTML = `<div class="hint" style="margin:auto">Searching…</div>`;
   match = await lookupMusicBrainz(artist, album) || await lookupDeezer(artist, album);
   if (!match) {
-    $("preview").innerHTML = `<div class="hint" style="margin:auto">No cover found. You can still add the record.</div>`;
+    const known = all().find(r => similar(r.artist, artist) >= .85);
+    $("fGenre").value = known?.genre || "";
+    $("preview").innerHTML = `<div style="margin:auto;text-align:center">
+      <div class="hint" style="margin-bottom:10px">No cover found online. Take a picture of the sleeve?</div>
+      <button class="btn cam" id="snap">📷 Take a photo</button></div>`;
+    $("snap").onclick = () => takePhoto(url => { match = { cover: url, collectionName: album, artistName: artist }; showPhoto(url); });
     return;
   }
+  // Re-check using the official names too (catches mis-heard speech)
+  if (!$("dup").innerHTML) checkDuplicate(match.artistName, match.collectionName);
   if (!artist) $("fArtist").value = match.artistName;
   if (!album) $("fAlbum").value = match.collectionName;
   // Prefer the genre already used for this artist in the collection, else map the looked-up genre tags
@@ -291,7 +309,9 @@ async function findCover() {
     <div><div class="t" style="white-space:normal">${esc(match.collectionName)}</div>
     <div class="a">${esc(match.artistName)}</div>
     <div class="a">${esc([match.primaryGenreName, (match.releaseDate || "").slice(0, 4)].filter(Boolean).join(" · "))}</div>
-    <div style="margin-top:6px"><button class="chip" id="useMatch">Use these names</button></div></div>`;
+    <div style="margin-top:6px"><button class="chip" id="useMatch">Use these names</button>
+    <button class="chip" id="usePhoto">📷 Wrong cover? Take photo</button></div></div>`;
+  $("usePhoto").onclick = () => takePhoto(url => { match.cover = url; showPhoto(url); });
   $("useMatch").onclick = () => { $("fArtist").value = match.artistName; $("fAlbum").value = match.collectionName; };
 }
 
@@ -299,14 +319,77 @@ function save() {
   const artist = $("fArtist").value.trim(), album = $("fAlbum").value.trim();
   if (!artist || !album) return toast("Need artist and album");
   if (!$("fGenre").value) return toast("Choose a genre");
-  const dup = all().find(r => r.artist.toLowerCase() === artist.toLowerCase() && r.album.toLowerCase() === album.toLowerCase());
-  if (dup && !confirm("You already have this one. Add another copy?")) return;
+  if (findDuplicate(artist, album) && !allowDup) { checkDuplicate(artist, album); return toast("Already in your collection"); }
   adds.push({ id: "n" + Date.now(), artist, album, genre: $("fGenre").value || "Uncategorized",
     cover: match?.cover || "", year: (match?.releaseDate || "").slice(0, 4), added: new Date().toISOString().slice(0, 10) });
-  localStorage.setItem(LS, JSON.stringify(adds));
-  $("fArtist").value = $("fAlbum").value = ""; match = null;
+  try { localStorage.setItem(LS, JSON.stringify(adds)); }
+  catch { adds.pop(); return toast("Storage full. Export, then commit collection.json"); }
+  resetEntry(); refresh(); toast(`Added “${album}”`);
+}
+function resetEntry() {
+  $("fArtist").value = $("fAlbum").value = $("fGenre").value = ""; match = null; allowDup = false; $("dup").innerHTML = "";
   $("preview").innerHTML = `<div class="hint" style="margin:auto">Cover will appear here</div>`;
-  refresh(); toast(`Added “${album}”`);
+}
+
+// ---------- Duplicate check ----------
+// Fuzzy: ignores case, "the", punctuation, "&"/"and", bracketed notes; tolerates small spelling/speech differences
+let allowDup = false;
+const normName = s => (s || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+  .replace(/\(.*?\)|\[.*?\]/g, "").replace(/&/g, "and").replace(/\bthe\b/g, "").replace(/[^a-z0-9]/g, "");
+function similar(a, b) {
+  a = normName(a); b = normName(b);
+  if (!a || !b) return 0;
+  if (a === b || a.includes(b) || b.includes(a)) return Math.min(a.length, b.length) / Math.max(a.length, b.length) > .6 ? 1 : .8;
+  const d = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = d[0]; d[0] = i;
+    for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; }
+  }
+  return 1 - d[b.length] / Math.max(a.length, b.length);
+}
+const GENERIC_ARTIST = /various|original|soundtrack|video game|disney/i;
+function findDuplicate(artist, album) {
+  return all().find(r => similar(r.album, album) >= .8 &&
+    (!artist || (GENERIC_ARTIST.test(r.artist) && GENERIC_ARTIST.test(artist)) || similar(r.artist, artist) >= .7));
+}
+function checkDuplicate(artist, album) {
+  const d = findDuplicate(artist, album);
+  if (!d) { $("dup").innerHTML = ""; return; }
+  const copies = all().filter(r => similar(r.album, d.album) >= .8 && similar(r.artist, d.artist) >= .7).length;
+  $("dup").innerHTML = `<div class="dup"><div class="cover">${coverHtml(d)}</div><div style="flex:1">
+    <div><b>Already in your collection${copies > 1 ? ` (${copies} copies)` : ""}</b></div>
+    <div class="t" style="white-space:normal">${esc(d.album)}</div><div class="a">${esc(d.artist)} · ${esc(d.genre)}</div>
+    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" id="dupSkip" style="padding:8px 14px;font-size:14px">Skip, next album</button>
+      <button class="btn ghost" id="dupAdd" style="padding:8px 14px;font-size:14px">Add another copy</button></div></div></div>`;
+  $("dupSkip").onclick = () => { resetEntry(); toast("Skipped duplicate"); };
+  $("dupAdd").onclick = () => { allowDup = true; $("dup").innerHTML = ""; toast("OK, will add a second copy"); };
+}
+
+// ---------- Photo capture ----------
+// Center-crops to a square and shrinks to 500px JPEG so it fits in browser storage (~40 KB each)
+function takePhoto(cb) {
+  const input = $("cam");
+  input.value = "";
+  input.onchange = () => {
+    const f = input.files[0]; if (!f) return;
+    const img = new Image();
+    img.onload = () => {
+      const side = Math.min(img.width, img.height), c = document.createElement("canvas");
+      c.width = c.height = 500;
+      c.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 500, 500);
+      URL.revokeObjectURL(img.src);
+      cb(c.toDataURL("image/jpeg", .75));
+    };
+    img.src = URL.createObjectURL(f);
+  };
+  input.click();
+}
+function showPhoto(url) {
+  $("preview").innerHTML = `<div class="cover"><img src="${url}"></div>
+    <div><div class="t">Your photo</div><div class="a">Pick a genre, then Add to collection</div>
+    <div style="margin-top:6px"><button class="chip" id="retake">Retake</button></div></div>`;
+  $("retake").onclick = () => takePhoto(u => { match.cover = u; showPhoto(u); });
 }
 
 function renderRecent() {
