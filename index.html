@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#111">
+<title>Freriks Vinyl</title>
+<style>
+  :root { --bg:#111; --card:#1c1c1c; --fg:#f2f2f2; --mute:#8a8a8a; --accent:#e4b363; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif; background:var(--bg); color:var(--fg); }
+  header { position:sticky; top:0; z-index:5; background:rgba(17,17,17,.94); backdrop-filter:blur(8px);
+           padding:14px 18px 10px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  h1 { font-size:20px; margin:0; font-weight:600; letter-spacing:.5px; }
+  h1 span { color:var(--mute); font-weight:400; font-size:14px; margin-left:6px; }
+  .tabs { margin-left:auto; display:flex; background:var(--card); border-radius:999px; padding:3px; }
+  .tabs button { border:0; background:none; color:var(--mute); padding:8px 18px; border-radius:999px; font-size:14px; cursor:pointer; }
+  .tabs button.on { background:var(--fg); color:#111; }
+  .bar { width:100%; display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; }
+  .bar::-webkit-scrollbar { display:none; }
+  input[type=search], input[type=text], select {
+    background:var(--card); color:var(--fg); border:1px solid #2a2a2a; border-radius:10px; padding:10px 12px; font-size:16px; }
+  .chip { flex:0 0 auto; border:1px solid #333; background:none; color:var(--mute); border-radius:999px; padding:6px 12px; font-size:13px; cursor:pointer; white-space:nowrap; }
+  .chip.on { border-color:var(--accent); color:var(--accent); }
+  main { padding:12px 18px 60px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:16px; }
+  .rec { cursor:pointer; }
+  .cover { aspect-ratio:1; border-radius:6px; background:var(--card); overflow:hidden; box-shadow:0 6px 18px rgba(0,0,0,.5);
+           display:flex; align-items:center; justify-content:center; text-align:center; color:var(--mute); font-size:13px; padding:0; }
+  .cover img { width:100%; height:100%; object-fit:cover; display:block; transition:transform .25s; }
+  .rec:hover img { transform:scale(1.04); }
+  .t { font-size:13px; margin-top:7px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .a { font-size:12px; color:var(--mute); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ph { width:100%; height:100%; display:flex; align-items:center; justify-content:center; padding:10px;
+        background:radial-gradient(circle,#2b2b2b 0 18%,#111 19% 21%,#222 22% 100%); }
+  /* entry */
+  #entry { max-width:520px; margin:0 auto; text-align:center; }
+  .mic { width:120px; height:120px; border-radius:50%; border:0; background:var(--accent); color:#111; font-size:46px;
+         cursor:pointer; margin:24px auto 8px; display:block; box-shadow:0 0 0 0 rgba(228,179,99,.6); }
+  .mic.live { animation:pulse 1.2s infinite; background:#e46363; }
+  @keyframes pulse { to { box-shadow:0 0 0 26px rgba(228,179,99,0); } }
+  .hint { color:var(--mute); font-size:14px; min-height:20px; }
+  .fields { display:grid; gap:10px; margin:18px 0; text-align:left; }
+  .fields label { font-size:12px; color:var(--mute); }
+  .fields input, .fields select { width:100%; }
+  .preview { display:flex; gap:14px; align-items:center; background:var(--card); border-radius:12px; padding:12px; text-align:left; min-height:96px; }
+  .preview .cover { width:80px; flex:0 0 80px; }
+  .btn { border:0; border-radius:10px; padding:13px 18px; font-size:16px; cursor:pointer; background:var(--fg); color:#111; font-weight:600; }
+  .btn.ghost { background:none; color:var(--mute); border:1px solid #333; font-weight:400; }
+  .row { display:flex; gap:10px; justify-content:center; margin-top:14px; flex-wrap:wrap; }
+  .recent { margin-top:28px; text-align:left; }
+  .recent div { padding:8px 0; border-bottom:1px solid #222; font-size:14px; display:flex; justify-content:space-between; gap:8px; }
+  .recent small { color:var(--mute); }
+  /* modal */
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.85); display:none; align-items:center; justify-content:center; z-index:10; padding:20px; }
+  .modal.on { display:flex; }
+  .sheet { max-width:420px; width:100%; text-align:center; }
+  .sheet .cover { width:100%; max-width:380px; margin:0 auto; }
+  .sheet h2 { margin:16px 0 4px; font-size:22px; }
+  .toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--fg); color:#111; padding:10px 18px; border-radius:999px; font-size:14px; opacity:0; transition:opacity .3s; pointer-events:none; }
+  .toast.on { opacity:1; }
+  .count { color:var(--mute); font-size:13px; margin:4px 0 14px; }
+  footer { text-align:center; color:#444; font-size:11px; padding:20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Freriks Vinyl<span id="total"></span></h1>
+  <div class="tabs">
+    <button id="tabView" class="on">Display</button>
+    <button id="tabEntry">Add</button>
+  </div>
+</header>
+
+<main>
+  <section id="view">
+    <div style="display:flex;gap:8px;margin-bottom:10px">
+      <input type="search" id="q" placeholder="Search" style="flex:1">
+      <select id="sort"><option value="artist">Artist</option><option value="album">Album</option><option value="recent">Recently added</option><option value="year">Year</option></select>
+    </div>
+    <div class="bar" id="genres"></div>
+    <div class="count" id="count"></div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section id="entry" hidden>
+    <button class="mic" id="mic" title="Tap and say: Album by Artist">🎙</button>
+    <div class="hint" id="hint">Tap and say <b>“Kind of Blue by Miles Davis”</b></div>
+    <div class="fields">
+      <div><label>Artist</label><input type="text" id="fArtist" autocomplete="off"></div>
+      <div><label>Album</label><input type="text" id="fAlbum" autocomplete="off"></div>
+      <div><label>Genre</label><select id="fGenre"></select></div>
+    </div>
+    <div class="preview" id="preview"><div class="hint" style="margin:auto">Cover will appear here</div></div>
+    <div class="row">
+      <button class="btn ghost" id="find">Find cover</button>
+      <button class="btn" id="save">Add to collection</button>
+    </div>
+    <div class="row">
+      <button class="btn ghost" id="export">Export (.json / .csv)</button>
+    </div>
+    <div class="recent" id="recent"></div>
+  </section>
+</main>
+
+<div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast"></div>
+<footer>Created by Dave Freriks</footer>
+
+<script>
+const LS = "frerikVinylAdds", LS_DEL = "frerikVinylDeleted", LS_COV = "frerikVinylCovers";
+let covers = JSON.parse(localStorage.getItem(LS_COV) || "{}");
+let base = [], adds = JSON.parse(localStorage.getItem(LS) || "[]"), deleted = new Set(JSON.parse(localStorage.getItem(LS_DEL) || "[]"));
+let genre = "All", match = null;
+const $ = id => document.getElementById(id);
+
+// Map looked-up genre tags -> the collection's own genre vocabulary
+const GENRE_MAP = [
+  [/christmas|holiday/i, "Holiday"], [/soundtrack/i, "Soundtrack"], [/musical|broadway|show tunes/i, "Musicals"],
+  [/video game/i, "Video Game"], [/comedy/i, "Comedy"], [/country|americana|bluegrass/i, "Country"],
+  [/vocal jazz|vocal|standards|easy listening/i, "Crooner"], [/big band|swing/i, "Big Band"], [/jazz/i, "Jazz"],
+  [/classical|orchestral|opera/i, "Classical/Jazz"], [/reggae/i, "Reggae"], [/latin|brazil/i, "Latin"],
+  [/r&b|soul|motown/i, "R&B"], [/blues(?! rock)/i, "Blues"], [/folk|singer\/songwriter/i, "Folk"],
+  [/alternative|indie/i, "Alternative Rock"], [/rock/i, "Rock"], [/pop/i, "Pop"],
+];
+// Tags arrive most-relevant first ("|"-separated); map the first tag we recognize
+const mapGenre = g => {
+  for (const tag of (g || "").split(/\s*[|\/]\s*/)) {
+    const hit = GENRE_MAP.find(([re]) => re.test(tag));
+    if (hit) return hit[1];
+  }
+  return "";
+};
+
+const all = () => [...base, ...adds].filter(r => !deleted.has(r.id)).map(r => covers[r.id] ? { ...r, cover: covers[r.id] } : r);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const coverHtml = r => r.cover
+  ? `<img loading="lazy" src="${esc(r.cover)}" alt="${esc(r.album)}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:this.alt}))">`
+  : `<div class="ph">${esc(r.album)}</div>`;
+const toast = m => { const t = $("toast"); t.textContent = m; t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 2000); };
+
+// ---------- Display ----------
+function renderGenres() {
+  const counts = {};
+  all().forEach(r => counts[r.genre] = (counts[r.genre] || 0) + 1);
+  const list = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  $("genres").innerHTML = [["All", all().length], ...list]
+    .map(([g, n]) => `<button class="chip ${g === genre ? "on" : ""}" data-g="${esc(g)}">${esc(g)} · ${n}</button>`).join("");
+  const cur = $("fGenre").value;
+  $("fGenre").innerHTML = `<option value="">Choose genre…</option>` + list.map(([g]) => g).sort().map(g => `<option>${esc(g)}</option>`).join("");
+  $("fGenre").value = cur;
+}
+function renderGrid() {
+  const q = $("q").value.toLowerCase().trim(), s = $("sort").value;
+  let rows = all().filter(r => (genre === "All" || r.genre === genre) &&
+    (!q || (r.artist + " " + r.album).toLowerCase().includes(q)));
+  const key = r => r.artist.replace(/^the /i, "").toLowerCase();
+  rows.sort(s === "album" ? (a, b) => a.album.localeCompare(b.album)
+    : s === "recent" ? (a, b) => (b.added || "").localeCompare(a.added || "")
+    : s === "year" ? (a, b) => (a.year || "9999").localeCompare(b.year || "9999")
+    : (a, b) => key(a).localeCompare(key(b)) || a.album.localeCompare(b.album));
+  $("count").textContent = `${rows.length} record${rows.length === 1 ? "" : "s"}`;
+  $("grid").innerHTML = rows.map(r => `<div class="rec" data-id="${r.id}">
+    <div class="cover">${coverHtml(r)}</div><div class="t">${esc(r.album)}</div><div class="a">${esc(r.artist)}</div></div>`).join("");
+  $("total").textContent = `${all().length} records`;
+}
+function openRecord(id) {
+  const r = all().find(x => x.id === id); if (!r) return;
+  $("sheet").innerHTML = `<div class="cover">${coverHtml(r)}</div><h2>${esc(r.album)}</h2>
+    <div class="a" style="font-size:16px">${esc(r.artist)}</div>
+    <div class="hint" style="margin-top:8px">${esc(r.genre)}${r.year ? " · " + esc(r.year) : ""}</div>
+    <div class="row"><button class="btn ghost" id="del">Remove</button><button class="btn ghost" id="fix">Fix cover</button><button class="btn" id="close">Close</button></div>
+    <div class="row" id="alts"></div>`;
+  $("modal").classList.add("on");
+  $("close").onclick = () => $("modal").classList.remove("on");
+  $("fix").onclick = () => fixCover(r);
+  $("del").onclick = () => {
+    if (!confirm(`Remove “${r.album}”?`)) return;
+    if (adds.some(a => a.id === id)) { adds = adds.filter(a => a.id !== id); localStorage.setItem(LS, JSON.stringify(adds)); }
+    else { deleted.add(id); localStorage.setItem(LS_DEL, JSON.stringify([...deleted])); }
+    $("modal").classList.remove("on"); refresh(); toast("Removed");
+  };
+}
+
+// Offer alternative covers from Deezer + Cover Art Archive; tap one to use it
+async function fixCover(r) {
+  $("alts").innerHTML = `<div class="hint">Searching…</div>`;
+  const q = encodeURIComponent(`${r.artist} ${r.album}`.replace(/\(.*?\)/g, ""));
+  const [mb] = await Promise.all([
+    fetch(`https://musicbrainz.org/ws/2/release-group/?fmt=json&limit=6&query=${encodeURIComponent(`releasegroup:"${r.album}"`)}`)
+      .then(x => x.json()).catch(() => ({}))
+  ]);
+  const dzHits = await new Promise(resolve => {
+    const cb = "dzs" + Date.now(), s = document.createElement("script");
+    window[cb] = d => { delete window[cb]; s.remove(); resolve(d?.data || []); };
+    s.onerror = () => resolve([]);
+    s.src = `https://api.deezer.com/search/album?output=jsonp&callback=${cb}&limit=8&q=${q}`;
+    document.body.appendChild(s);
+  });
+  const urls = [...dzHits.map(h => h.cover_xl),
+                ...(mb["release-groups"] || []).map(g => `https://coverartarchive.org/release-group/${g.id}/front-250`)];
+  $("alts").innerHTML = urls.length ? urls.map(u => `<img src="${esc(u)}" data-u="${esc(u)}" onerror="this.remove()"
+      style="width:72px;height:72px;object-fit:cover;border-radius:4px;cursor:pointer">`).join("")
+    : `<div class="hint">No alternatives found</div>`;
+  $("alts").onclick = e => {
+    const u = e.target.dataset?.u; if (!u) return;
+    const a = adds.find(x => x.id === r.id);
+    if (a) { a.cover = u; localStorage.setItem(LS, JSON.stringify(adds)); }
+    else { covers[r.id] = u.replace("front-250", "front-500"); localStorage.setItem(LS_COV, JSON.stringify(covers)); }
+    $("modal").classList.remove("on"); refresh(); toast("Cover updated");
+  };
+}
+
+// ---------- Entry ----------
+function parseSpeech(t) {
+  t = t.trim().replace(/[.?!]$/, "");
+  let m = t.match(/^(.*?)\s+by\s+(.+)$/i);           // "Album by Artist"
+  if (m) return { album: m[1], artist: m[2] };
+  m = t.match(/^(.*?)\s*(?:,|-|—)\s*(.+)$/);        // "Artist, Album"
+  if (m) return { artist: m[1], album: m[2] };
+  return { artist: "", album: t };                   // ambiguous: let the lookup sort it out
+}
+const titleCase = s => s.replace(/\b\w/g, c => c.toUpperCase());
+
+// Open data first: MusicBrainz metadata + Cover Art Archive images
+async function lookupMusicBrainz(artist, album) {
+  const q = [album && `releasegroup:"${album}"`, artist && `artist:"${artist}"`].filter(Boolean).join(" AND ");
+  try {
+    const res = await fetch(`https://musicbrainz.org/ws/2/release-group/?fmt=json&limit=5&query=${encodeURIComponent(q)}`);
+    const groups = (await res.json())["release-groups"] || [];
+    for (const g of groups) {
+      const cover = `https://coverartarchive.org/release-group/${g.id}/front-500`;
+      const ok = await new Promise(r => { const i = new Image(); i.onload = () => r(true); i.onerror = () => r(false); i.src = cover; });
+      if (!ok) continue;
+      const tagList = (g.tags || []).sort((a, b) => b.count - a.count).map(t => t.name), tags = tagList.join("|");
+      return { cover, collectionName: g.title, artistName: g["artist-credit"]?.[0]?.name || artist,
+               primaryGenreName: tagList.slice(0, 3).join(", "),
+               releaseDate: g["first-release-date"] || "", genreHint: tags };
+    }
+  } catch {}
+  return null;
+}
+// Fallback: Deezer (no key; JSONP avoids CORS issues)
+function lookupDeezer(artist, album) {
+  return new Promise(resolve => {
+    const cb = "dz" + Date.now(), s = document.createElement("script");
+    const done = v => { delete window[cb]; s.remove(); resolve(v); };
+    window[cb] = async d => {
+      const h = d?.data?.[0];
+      if (!h) return done(null);
+      const detail = await deezerJsonp(`album/${h.id}`);
+      done({ cover: h.cover_xl, collectionName: h.title, artistName: h.artist.name,
+             primaryGenreName: (detail?.genres?.data || []).map(g => g.name).join(" / "),
+             releaseDate: detail?.release_date || "" });
+    };
+    s.onerror = () => done(null);
+    s.src = `https://api.deezer.com/search/album?output=jsonp&callback=${cb}&limit=1&q=${encodeURIComponent(artist + " " + album)}`;
+    document.body.appendChild(s);
+    setTimeout(() => window[cb] && done(null), 8000);
+  });
+}
+function deezerJsonp(path) {
+  return new Promise(resolve => {
+    const cb = "dzd" + Date.now() + Math.floor(Math.random() * 1e6), s = document.createElement("script");
+    const done = v => { delete window[cb]; s.remove(); resolve(v); };
+    window[cb] = done; s.onerror = () => done(null);
+    s.src = `https://api.deezer.com/${path}?output=jsonp&callback=${cb}`;
+    document.body.appendChild(s);
+    setTimeout(() => window[cb] && done(null), 8000);
+  });
+}
+
+async function findCover() {
+  const artist = $("fArtist").value.trim(), album = $("fAlbum").value.trim();
+  if (!artist && !album) return;
+  $("preview").innerHTML = `<div class="hint" style="margin:auto">Searching…</div>`;
+  match = await lookupMusicBrainz(artist, album) || await lookupDeezer(artist, album);
+  if (!match) {
+    $("preview").innerHTML = `<div class="hint" style="margin:auto">No cover found. You can still add the record.</div>`;
+    return;
+  }
+  if (!artist) $("fArtist").value = match.artistName;
+  if (!album) $("fAlbum").value = match.collectionName;
+  // Prefer the genre already used for this artist in the collection, else map the looked-up genre tags
+  const known = all().find(r => r.artist.toLowerCase() === $("fArtist").value.trim().toLowerCase());
+  const g = known?.genre || mapGenre(match.genreHint || match.primaryGenreName);
+  $("fGenre").value = "";
+  if (g) { if (![...$("fGenre").options].some(o => o.value === g)) $("fGenre").add(new Option(g)); $("fGenre").value = g; }
+  $("preview").innerHTML = `<div class="cover"><img src="${esc(match.cover)}"></div>
+    <div><div class="t" style="white-space:normal">${esc(match.collectionName)}</div>
+    <div class="a">${esc(match.artistName)}</div>
+    <div class="a">${esc([match.primaryGenreName, (match.releaseDate || "").slice(0, 4)].filter(Boolean).join(" · "))}</div>
+    <div style="margin-top:6px"><button class="chip" id="useMatch">Use these names</button></div></div>`;
+  $("useMatch").onclick = () => { $("fArtist").value = match.artistName; $("fAlbum").value = match.collectionName; };
+}
+
+function save() {
+  const artist = $("fArtist").value.trim(), album = $("fAlbum").value.trim();
+  if (!artist || !album) return toast("Need artist and album");
+  if (!$("fGenre").value) return toast("Choose a genre");
+  const dup = all().find(r => r.artist.toLowerCase() === artist.toLowerCase() && r.album.toLowerCase() === album.toLowerCase());
+  if (dup && !confirm("You already have this one. Add another copy?")) return;
+  adds.push({ id: "n" + Date.now(), artist, album, genre: $("fGenre").value || "Uncategorized",
+    cover: match?.cover || "", year: (match?.releaseDate || "").slice(0, 4), added: new Date().toISOString().slice(0, 10) });
+  localStorage.setItem(LS, JSON.stringify(adds));
+  $("fArtist").value = $("fAlbum").value = ""; match = null;
+  $("preview").innerHTML = `<div class="hint" style="margin:auto">Cover will appear here</div>`;
+  refresh(); toast(`Added “${album}”`);
+}
+
+function renderRecent() {
+  const r = [...adds].reverse().slice(0, 8);
+  $("recent").innerHTML = r.length ? `<div class="hint">Recently added on this device</div>` +
+    r.map(x => `<div><span>${esc(x.album)} <small>— ${esc(x.artist)}</small></span><small>${esc(x.genre)}</small></div>`).join("") : "";
+}
+
+function exportData() {
+  const rows = all();
+  const dl = (name, body, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([body], { type })); a.download = name; a.click(); };
+  dl("collection.json", JSON.stringify(rows, null, 1), "application/json");
+  const csv = "Artist,Album,Genre,Year\n" + rows.map(r => [r.artist, r.album, r.genre, r.year || ""].map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+  dl("Freriks_Vinyl_Collection.csv", csv, "text/csv");
+}
+
+// Speech
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+$("mic").onclick = () => {
+  if (!SR) return toast("Voice input isn't supported in this browser. Type instead.");
+  if (rec) { rec.stop(); return; }
+  rec = new SR(); rec.lang = "en-US"; rec.interimResults = true;
+  $("mic").classList.add("live"); $("hint").textContent = "Listening…";
+  rec.onresult = e => {
+    const t = [...e.results].map(x => x[0].transcript).join("");
+    $("hint").textContent = `“${t}”`;
+    if (e.results[e.results.length - 1].isFinal) {
+      const p = parseSpeech(t);
+      $("fArtist").value = titleCase(p.artist); $("fAlbum").value = titleCase(p.album);
+      findCover();
+    }
+  };
+  rec.onerror = e => { $("hint").textContent = "Didn't catch that. Tap to try again."; };
+  rec.onend = () => { $("mic").classList.remove("live"); rec = null; };
+  rec.start();
+};
+
+// Wiring
+function refresh() { renderGenres(); renderGrid(); renderRecent(); }
+function mode(m) {
+  $("view").hidden = m !== "view"; $("entry").hidden = m !== "entry";
+  $("tabView").classList.toggle("on", m === "view"); $("tabEntry").classList.toggle("on", m === "entry");
+  location.hash = m === "entry" ? "add" : "";
+}
+$("tabView").onclick = () => mode("view");
+$("tabEntry").onclick = () => mode("entry");
+$("genres").onclick = e => { const g = e.target.dataset.g; if (g) { genre = g; refresh(); } };
+$("grid").onclick = e => { const c = e.target.closest(".rec"); if (c) openRecord(c.dataset.id); };
+$("modal").onclick = e => { if (e.target.id === "modal") $("modal").classList.remove("on"); };
+$("q").oninput = renderGrid; $("sort").onchange = renderGrid;
+$("find").onclick = findCover; $("save").onclick = save; $("export").onclick = exportData;
+$("fAlbum").onkeydown = e => { if (e.key === "Enter") findCover(); };
+
+fetch("collection.json").then(r => r.json()).then(d => { base = d; refresh(); mode(location.hash === "#add" ? "entry" : "view"); });
+</script>
+</body>
+</html>
