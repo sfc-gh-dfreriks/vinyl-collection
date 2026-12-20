@@ -2790,5 +2790,23 @@
   "cover": "https://cdn-images.dzcdn.net/images/cover/bfaa6999939ce7236b339f875a132f62/1000x1000-000000-80-0-0.jpg",
   "id": "r348",
   "added": "2026-01-01"
+ },
+ {
+  "id": "n1797801352383",
+  "artist": "Steep Canyon Rangers",
+  "album": "Arm in Arm",
+  "genre": "Country",
+  "cover": "https://coverartarchive.org/release-group/a6e5ae25-be82-464c-bf25-260ce29de748/front-500",
+  "year": "2020",
+  "added": "2026-12-20"
+ },
+ {
+  "id": "n1797801393169",
+  "artist": "Hermanos Gutierrez",
+  "album": "El Bueno El Malo",
+  "genre": "Folk",
+  "cover": "https://cdn-images.dzcdn.net/images/cover/cd69cc72e9faf2724cd2c276a198c683/1000x1000-000000-80-0-0.jpg",
+  "year": "2022",
+  "added": "2026-12-20"
  }
 ]
