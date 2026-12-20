@@ -512,7 +512,12 @@ async function gh(path, opts = {}) {
   const r = await fetch(`https://api.github.com/repos/${REPO}/contents/${path}`, { ...opts,
     headers: { Authorization: `Bearer ${token()}`, Accept: "application/vnd.github+json", ...(opts.headers || {}) } });
   if (r.status === 404 && !opts.method) return null;
-  if (!r.ok) { const e = new Error(`GitHub ${r.status}`); e.status = r.status; throw e; }
+  if (!r.ok) {
+    const body = await r.json().catch(() => ({}));
+    const e = new Error(`GitHub ${r.status}: ${body.message || r.statusText}`); e.status = r.status;
+    localStorage.setItem("frerikVinylLastError", `${new Date().toLocaleString()} · ${opts.method || "GET"} ${path.split("?")[0]} → ${e.message}`);
+    throw e;
+  }
   return r.json();
 }
 async function ghGet(path) {
@@ -585,21 +590,43 @@ function openSettings() {
       <button class="btn" id="tokSave">Connect</button>
       ${token() ? `<button class="btn ghost" id="tokClear">Disconnect</button>` : ""}
       <button class="btn ghost" id="tokClose">Close</button></div>
-    <div class="hint" id="tokMsg" style="margin-top:10px">${token() ? "Connected." : ""}</div></div>`;
+    <div class="hint" id="tokMsg" style="margin-top:10px">${token() ? "A token is saved on this device." : ""}</div>
+    ${localStorage.getItem("frerikVinylLastError") ? `<div class="hint" style="margin-top:8px;color:var(--accent)">Last error: ${esc(localStorage.getItem("frerikVinylLastError"))}</div>` : ""}
+    ${token() ? `<div class="row" style="justify-content:flex-start"><button class="btn ghost" id="tokTest">Test saved token</button></div>` : ""}</div>`;
   $("modal").classList.add("on");
   $("tokClose").onclick = () => $("modal").classList.remove("on");
+  if ($("tokTest")) $("tokTest").onclick = async () => { $("tokMsg").textContent = "Testing…"; $("tokMsg").textContent = await diagnose(token()); };
   if ($("tokClear")) $("tokClear").onclick = () => { localStorage.removeItem("frerikVinylToken"); showStatus(); openSettings(); };
   $("tokSave").onclick = async () => {
     const t = $("tok").value.trim(); if (!t) return;
     localStorage.setItem("frerikVinylToken", t); $("tokMsg").textContent = "Checking…";
     try {
-      const r = await fetch(`https://api.github.com/repos/${REPO}`, { headers: { Authorization: `Bearer ${t}` } }).then(r => r.json());
-      if (!r.permissions?.push) throw 0;
+      const msg = await diagnose(t);
+      if (!msg.startsWith("✓")) { $("tokMsg").textContent = msg; localStorage.removeItem("frerikVinylToken"); showStatus(); return; }
+      localStorage.removeItem("frerikVinylLastError");
       $("tokMsg").textContent = "✓ Connected. Saving any pending changes…";
       const remote = await ghGet(DATA); if (remote) { base = remote.json; refresh(); }
       await sync(); setTimeout(() => $("modal").classList.remove("on"), 900);
-    } catch { localStorage.removeItem("frerikVinylToken"); $("tokMsg").textContent = "That token can't write to vinyl-collection. Check steps 2–3."; showStatus(); }
+    } catch (e) { $("tokMsg").textContent = `Connected, but saving failed: ${e.message}`; showStatus(); }
   };
+}
+// Plain-English check of what a token can and can't do on this repo
+async function diagnose(t) {
+  t = (t || "").trim();
+  if (!/^(github_pat_|gh[pousr]_)/.test(t)) return "✗ That doesn't look like a GitHub token. It should start with github_pat_.";
+  const h = { Authorization: `Bearer ${t}`, Accept: "application/vnd.github+json" };
+  let r;
+  try { r = await fetch(`https://api.github.com/repos/${REPO}`, { headers: h }); }
+  catch { return "✗ Couldn't reach GitHub. Check your connection."; }
+  if (r.status === 401) return "✗ GitHub rejected the token (401). It may be mistyped, expired, or revoked. Make a new one.";
+  if (r.status === 404) return "✗ This token can't see vinyl-collection. Edit it: Repository access → Only select repositories → vinyl-collection.";
+  if (!r.ok) return `✗ GitHub said ${r.status}: ${(await r.json().catch(() => ({}))).message || ""}`;
+  const info = await r.json();
+  if (info.permissions && !info.permissions.push) return "✗ Token is read-only. Edit it: Permissions → Contents → Read and write.";
+  // Fine-grained tokens don't always report permissions, so do a real read of the data file
+  const f = await fetch(`https://api.github.com/repos/${REPO}/contents/${DATA}?ref=${BRANCH()}`, { headers: h });
+  if (!f.ok) return `✗ Can't read ${DATA} (${f.status}). Give the token Contents: Read and write.`;
+  return "✓ Token works: it can read and write vinyl-collection.";
 }
 $("sync").onclick = openSettings;
 
