@@ -331,15 +331,19 @@ function applyGenre({ genre, why }) {
   $("gWhy").textContent = genre ? `· auto, ${why}` : "· couldn't guess, please pick";
 }
 
+let lookupSeq = 0;
 async function findCover() {
+  const seq = ++lookupSeq, stale = () => seq !== lookupSeq;
   const artist = $("fArtist").value.trim(), album = $("fAlbum").value.trim();
   if (!artist && !album) return;
   allowDup = false;
   checkDuplicate(artist, album);
   $("preview").innerHTML = `<div class="hint" style="margin:auto">Searching…</div>`;
-  match = await lookupMusicBrainz(artist, album) || await lookupDeezer(artist, album);
+  const found = await lookupMusicBrainz(artist, album) || await lookupDeezer(artist, album);
+  if (stale()) return;
+  match = found;
   if (!match) {
-    applyGenre(await guessGenre(artist, album, null));
+    const gg = await guessGenre(artist, album, null); if (stale()) return; applyGenre(gg);
     $("preview").innerHTML = `<div style="margin:auto;text-align:center">
       <div class="hint" style="margin-bottom:10px">No cover found online. Take a picture of the sleeve?</div>
       <button class="btn cam" id="snap">📷 Take a photo</button></div>`;
@@ -350,7 +354,9 @@ async function findCover() {
   if (!$("dup").innerHTML) checkDuplicate(match.artistName, match.collectionName);
   if (!artist) $("fArtist").value = match.artistName;
   if (!album) $("fAlbum").value = match.collectionName;
-  applyGenre(await guessGenre($("fArtist").value.trim(), $("fAlbum").value.trim(), match));
+  const gg = await guessGenre($("fArtist").value.trim(), $("fAlbum").value.trim(), match);
+  if (stale()) return;
+  applyGenre(gg);
   $("preview").innerHTML = `<div class="cover"><img src="${esc(match.cover)}"></div>
     <div><div class="t" style="white-space:normal">${esc(match.collectionName)}</div>
     <div class="a">${esc(match.artistName)}</div>
@@ -373,6 +379,7 @@ function save() {
   resetEntry(); refresh(); toast(`Added “${album}”`); sync();
 }
 function resetEntry() {
+  lookupSeq++;
   $("fArtist").value = $("fAlbum").value = $("fGenre").value = ""; match = null; allowDup = false; $("dup").innerHTML = "";
   userGenre = false; $("gWhy").textContent = "";
   $("preview").innerHTML = `<div class="hint" style="margin:auto">Cover will appear here</div>`;
@@ -454,26 +461,44 @@ function exportData() {
 }
 
 // Speech
+// Each tap starts a fresh recognizer. Some engines (notably iOS Safari) don't always fire onend after a
+// result or error, so state is reset explicitly and a watchdog clears a session that hangs.
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null;
+let rec = null, recTimer = null;
+function stopListening(hint) {
+  clearTimeout(recTimer); recTimer = null;
+  const r = rec; rec = null;
+  if (r) { r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch {} }
+  $("mic").classList.remove("live");
+  if (hint !== undefined) $("hint").innerHTML = hint;
+}
 $("mic").onclick = () => {
   if (!SR) return toast("Voice input isn't supported in this browser. Type instead.");
-  if (rec) { rec.stop(); return; }
-  rec = new SR(); rec.lang = "en-US"; rec.interimResults = true;
-  $("mic").classList.add("live"); $("hint").textContent = "Listening…";
-  rec.onresult = e => {
+  const wasLive = !!rec;
+  stopListening();
+  if (wasLive) return $("hint").innerHTML = "Stopped. Tap to try again.";
+  // New attempt: clear the previous (possibly wrong) entry
+  resetEntry();
+  const r = rec = new SR();
+  r.lang = "en-US"; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+  r.onresult = e => {
     const t = [...e.results].map(x => x[0].transcript).join("");
     $("hint").textContent = `“${t}”`;
+    clearTimeout(recTimer); recTimer = setTimeout(() => stopListening("Tap to try again."), 8000);
     if (e.results[e.results.length - 1].isFinal) {
+      stopListening(`“${esc(t)}”`);
       const p = parseSpeech(t);
       userGenre = false;
       $("fArtist").value = titleCase(p.artist); $("fAlbum").value = titleCase(p.album);
       findCover();
     }
   };
-  rec.onerror = e => { $("hint").textContent = "Didn't catch that. Tap to try again."; };
-  rec.onend = () => { $("mic").classList.remove("live"); rec = null; };
-  rec.start();
+  r.onerror = e => stopListening(e.error === "not-allowed" || e.error === "service-not-allowed"
+    ? "Microphone blocked. Allow it in browser settings." : "Didn't catch that. Tap to try again.");
+  r.onend = () => { if (rec === r) stopListening(); };
+  try { r.start(); } catch { return stopListening("Mic busy. Tap again."); }
+  $("mic").classList.add("live"); $("hint").textContent = "Listening…";
+  recTimer = setTimeout(() => stopListening("Didn't hear anything. Tap to try again."), 10000);
 };
 
 // ---------- Cloud save (commits to the GitHub repo) ----------
