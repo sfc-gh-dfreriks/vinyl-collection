@@ -470,9 +470,26 @@ function exportData() {
 // result or error, so state is reset explicitly and a watchdog clears a session that hangs.
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null, recTimer = null;
+// Short start/stop tones (the phone's own beep isn't reliable once a session is aborted)
+let audioCtx = null;
+function beep(up) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const t = audioCtx.currentTime, o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(up ? 660 : 880, t);
+    o.frequency.exponentialRampToValueAtTime(up ? 990 : 520, t + .12);
+    g.gain.setValueAtTime(.0001, t);
+    g.gain.exponentialRampToValueAtTime(.25, t + .015);
+    g.gain.exponentialRampToValueAtTime(.0001, t + .16);
+    o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t + .17);
+  } catch {}
+}
 function stopListening(hint) {
   clearTimeout(recTimer); recTimer = null;
   const r = rec; rec = null;
+  if (r && $("mic").classList.contains("live")) beep(false);
   if (r) { r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch {} }
   $("mic").classList.remove("live");
   if (hint !== undefined) $("hint").innerHTML = hint;
@@ -512,6 +529,7 @@ function startListening(prompt = "Listening…", retried = false) {
     if (!retried) return setTimeout(() => startListening(prompt, true), 300);
     return stopListening("Mic busy. Tap the mic.");
   }
+  beep(true);
   $("mic").classList.add("live"); $("hint").textContent = prompt;
   recTimer = setTimeout(() => stopListening("Didn't hear anything. Tap the mic for the next album."), 10000);
 }
