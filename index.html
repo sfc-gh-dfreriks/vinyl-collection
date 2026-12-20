@@ -53,6 +53,11 @@
   .dup .cover { width:64px; flex:0 0 64px; }
   .dup b { color:var(--accent); }
   .btn.cam { background:var(--accent); }
+  .sync { font-size:12px; color:var(--mute); border:1px solid #333; border-radius:999px; padding:5px 10px; background:none; cursor:pointer; }
+  .sync.ok { color:#7cc47c; border-color:#2f4f2f; } .sync.warn { color:var(--accent); border-color:var(--accent); }
+  .settings { text-align:left; max-width:440px; width:100%; background:var(--card); border-radius:14px; padding:20px; }
+  .settings input { width:100%; margin:6px 0 12px; } .settings ol { padding-left:18px; color:var(--mute); font-size:14px; line-height:1.6; }
+  .settings a { color:var(--accent); }
   .recent { margin-top:28px; text-align:left; }
   .recent div { padding:8px 0; border-bottom:1px solid #222; font-size:14px; display:flex; justify-content:space-between; gap:8px; }
   .recent small { color:var(--mute); }
@@ -71,6 +76,7 @@
 <body>
 <header>
   <h1>Freriks Vinyl<span id="total"></span></h1>
+  <button class="sync" id="sync" title="Cloud save settings">Not connected</button>
   <div class="tabs">
     <button id="tabView" class="on">Display</button>
     <button id="tabEntry">Add</button>
@@ -186,7 +192,7 @@ function openRecord(id) {
     if (!confirm(`Remove “${r.album}”?`)) return;
     if (adds.some(a => a.id === id)) { adds = adds.filter(a => a.id !== id); localStorage.setItem(LS, JSON.stringify(adds)); }
     else { deleted.add(id); localStorage.setItem(LS_DEL, JSON.stringify([...deleted])); }
-    $("modal").classList.remove("on"); refresh(); toast("Removed");
+    $("modal").classList.remove("on"); refresh(); toast("Removed"); sync();
   };
 }
 
@@ -218,7 +224,7 @@ function setCover(r, u) {
     if (a) { a.cover = u; localStorage.setItem(LS, JSON.stringify(adds)); }
     else { covers[r.id] = u; localStorage.setItem(LS_COV, JSON.stringify(covers)); }
   } catch { return toast("Storage full. Export, then commit collection.json"); }
-  $("modal").classList.remove("on"); refresh(); toast("Cover updated");
+  $("modal").classList.remove("on"); refresh(); toast("Cover updated"); sync();
 }
 
 // ---------- Entry ----------
@@ -324,7 +330,7 @@ function save() {
     cover: match?.cover || "", year: (match?.releaseDate || "").slice(0, 4), added: new Date().toISOString().slice(0, 10) });
   try { localStorage.setItem(LS, JSON.stringify(adds)); }
   catch { adds.pop(); return toast("Storage full. Export, then commit collection.json"); }
-  resetEntry(); refresh(); toast(`Added “${album}”`);
+  resetEntry(); refresh(); toast(`Added “${album}”`); sync();
 }
 function resetEntry() {
   $("fArtist").value = $("fAlbum").value = $("fGenre").value = ""; match = null; allowDup = false; $("dup").innerHTML = "";
@@ -428,6 +434,108 @@ $("mic").onclick = () => {
   rec.start();
 };
 
+// ---------- Cloud save (commits to the GitHub repo) ----------
+// Pending changes live in localStorage (adds / covers / deleted) until a commit succeeds, so nothing is lost offline.
+const REPO = "sfc-gh-dfreriks/vinyl-collection", DATA = "collection.json";
+const BRANCH = () => localStorage.getItem("frerikVinylBranch") || "main";
+const token = () => localStorage.getItem("frerikVinylToken") || "";
+const b64 = str => { let bin = ""; new TextEncoder().encode(str).forEach(c => bin += String.fromCharCode(c)); return btoa(bin); };
+const fromB64 = b => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\n/g, "")), c => c.charCodeAt(0)));
+async function gh(path, opts = {}) {
+  const r = await fetch(`https://api.github.com/repos/${REPO}/contents/${path}`, { ...opts,
+    headers: { Authorization: `Bearer ${token()}`, Accept: "application/vnd.github+json", ...(opts.headers || {}) } });
+  if (r.status === 404 && !opts.method) return null;
+  if (!r.ok) { const e = new Error(`GitHub ${r.status}`); e.status = r.status; throw e; }
+  return r.json();
+}
+async function ghGet(path) {
+  const f = await gh(`${path}?ref=${BRANCH()}&t=${Date.now()}`);
+  return f && { sha: f.sha, json: JSON.parse(fromB64(f.content)) };
+}
+const ghPut = (path, base64, message, sha) => gh(path, { method: "PUT",
+  body: JSON.stringify({ message, content: base64, branch: BRANCH(), ...(sha ? { sha } : {}) }) });
+// Data-URL photos become files in covers/, referenced by raw URL (available instantly, unlike Pages)
+async function uploadPhoto(id, dataUrl) {
+  const path = `covers/${id}-${Date.now()}.jpg`;
+  await ghPut(path, dataUrl.split(",")[1], `Cover photo for ${id}`);
+  return `https://raw.githubusercontent.com/${REPO}/${BRANCH()}/${path}`;
+}
+function pendingCount() { return adds.length + Object.keys(covers).length + deleted.size; }
+function setStatus(cls, text) { const el = $("sync"); el.className = "sync " + cls; el.textContent = text; }
+function showStatus() {
+  const n = pendingCount();
+  if (!token()) setStatus(n ? "warn" : "", n ? `${n} not saved · Connect` : "Connect cloud save");
+  else setStatus(n ? "warn" : "ok", n ? `${n} pending` : "✓ Saved");
+}
+let syncing = null, again = false;
+function sync() {
+  if (syncing) { again = true; return syncing; }      // one commit at a time; re-run once if changes arrive mid-sync
+  syncing = doSync().finally(() => { syncing = null; if (again) { again = false; sync(); } });
+  return syncing;
+}
+async function doSync() {
+  showStatus();
+  if (!token() || !pendingCount() || !navigator.onLine) return;
+  setStatus("", "Saving…");
+  try {
+    for (const a of adds) if (a.cover?.startsWith("data:")) { a.cover = await uploadPhoto(a.id, a.cover); localStorage.setItem(LS, JSON.stringify(adds)); }
+    for (const [id, u] of Object.entries(covers)) if (u.startsWith("data:")) { covers[id] = await uploadPhoto(id, u); localStorage.setItem(LS_COV, JSON.stringify(covers)); }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const remote = await ghGet(DATA), list = remote.json;
+      const sent = { adds: adds.map(a => a.id), covers: { ...covers }, deleted: [...deleted] };
+      for (const a of adds) if (!list.some(r => r.id === a.id)) list.push(a);
+      for (const [id, u] of Object.entries(covers)) { const r = list.find(x => x.id === id); if (r) r.cover = u; }
+      const out = list.filter(r => !deleted.has(r.id));
+      const label = [adds.length && `add ${adds.map(a => a.album).join(", ")}`, Object.keys(covers).length && "update covers",
+                     deleted.size && `remove ${deleted.size}`].filter(Boolean).join("; ");
+      try { await ghPut(DATA, b64(JSON.stringify(out, null, 1)), `Vinyl: ${label}`.slice(0, 200), remote.sha); }
+      catch (e) { if (e.status === 409 || e.status === 422) continue; throw e; }   // someone else committed; re-read and retry
+      // Clear only what was committed (edits made during the save stay queued)
+      adds = adds.filter(a => !sent.adds.includes(a.id));
+      for (const [id, u] of Object.entries(sent.covers)) if (covers[id] === u) delete covers[id];
+      sent.deleted.forEach(id => deleted.delete(id));
+      localStorage.setItem(LS, JSON.stringify(adds)); localStorage.setItem(LS_COV, JSON.stringify(covers));
+      localStorage.setItem(LS_DEL, JSON.stringify([...deleted]));
+      base = out; refresh(); showStatus(); return;
+    }
+    throw new Error("conflict");
+  } catch (e) {
+    setStatus("warn", e.status === 401 || e.status === 403 ? "Token problem · Fix" : `${pendingCount()} pending · retrying`);
+    if (!(e.status === 401 || e.status === 403)) setTimeout(sync, 30000);
+  }
+}
+function openSettings() {
+  $("sheet").innerHTML = `<div class="settings">
+    <h2 style="margin-top:0">Cloud save</h2>
+    <p class="hint">Saves every change straight to GitHub so it shows up on all your devices. Set up once per device.</p>
+    <ol><li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Create a fine-grained token</a></li>
+      <li>Repository access: <b>Only select repositories</b> → <b>vinyl-collection</b></li>
+      <li>Permissions → Repository → <b>Contents: Read and write</b></li>
+      <li>Generate, copy, paste below</li></ol>
+    <label class="hint">GitHub token (stays in this browser only)</label>
+    <input type="password" id="tok" placeholder="github_pat_…" autocomplete="off">
+    <div class="row" style="justify-content:flex-start">
+      <button class="btn" id="tokSave">Connect</button>
+      ${token() ? `<button class="btn ghost" id="tokClear">Disconnect</button>` : ""}
+      <button class="btn ghost" id="tokClose">Close</button></div>
+    <div class="hint" id="tokMsg" style="margin-top:10px">${token() ? "Connected." : ""}</div></div>`;
+  $("modal").classList.add("on");
+  $("tokClose").onclick = () => $("modal").classList.remove("on");
+  if ($("tokClear")) $("tokClear").onclick = () => { localStorage.removeItem("frerikVinylToken"); showStatus(); openSettings(); };
+  $("tokSave").onclick = async () => {
+    const t = $("tok").value.trim(); if (!t) return;
+    localStorage.setItem("frerikVinylToken", t); $("tokMsg").textContent = "Checking…";
+    try {
+      const r = await fetch(`https://api.github.com/repos/${REPO}`, { headers: { Authorization: `Bearer ${t}` } }).then(r => r.json());
+      if (!r.permissions?.push) throw 0;
+      $("tokMsg").textContent = "✓ Connected. Saving any pending changes…";
+      const remote = await ghGet(DATA); if (remote) { base = remote.json; refresh(); }
+      await sync(); setTimeout(() => $("modal").classList.remove("on"), 900);
+    } catch { localStorage.removeItem("frerikVinylToken"); $("tokMsg").textContent = "That token can't write to vinyl-collection. Check steps 2–3."; showStatus(); }
+  };
+}
+$("sync").onclick = openSettings;
+
 // Wiring
 function refresh() { renderGenres(); renderGrid(); renderRecent(); }
 function mode(m) {
@@ -444,7 +552,14 @@ $("q").oninput = renderGrid; $("sort").onchange = renderGrid;
 $("find").onclick = findCover; $("save").onclick = save; $("export").onclick = exportData;
 $("fAlbum").onkeydown = e => { if (e.key === "Enter") findCover(); };
 
-fetch("collection.json").then(r => r.json()).then(d => { base = d; refresh(); mode(location.hash === "#add" ? "entry" : "view"); });
+// Load: with a token read the live file from GitHub (no Pages deploy lag); otherwise the published copy
+(async () => {
+  base = (token() && await ghGet(DATA).then(f => f && f.json).catch(() => null)) ||
+         await fetch("collection.json", { cache: "no-cache" }).then(r => r.json());
+  refresh(); mode(location.hash === "#add" ? "entry" : "view"); sync();
+})();
+window.addEventListener("online", () => sync());
+window.addEventListener("hashchange", () => mode(location.hash === "#add" ? "entry" : "view"));
 </script>
 </body>
 </html>
