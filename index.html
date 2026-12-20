@@ -60,6 +60,12 @@
   .settings input { width:100%; margin:6px 0 12px; } .settings ol { padding-left:18px; color:var(--mute); font-size:14px; line-height:1.6; }
   .settings a { color:var(--accent); }
   .gwhy { color:var(--accent); margin-left:6px; }
+  .snapbtn { border:1px solid var(--accent); background:none; color:var(--accent); border-radius:999px; padding:9px 18px; font-size:15px; cursor:pointer; margin:0 auto 10px; display:block; }
+  .cands { width:100%; display:grid; gap:8px; }
+  .cand { display:flex; gap:10px; align-items:center; background:#151515; border:1px solid #2a2a2a; border-radius:10px; padding:8px; cursor:pointer; text-align:left; color:var(--fg); }
+  .cand.best { border-color:var(--accent); }
+  .cand img { width:56px; height:56px; object-fit:cover; border-radius:4px; flex:0 0 56px; }
+  .cand .why { font-size:11px; color:var(--accent); }
   .recent { margin-top:28px; text-align:left; }
   .recent div { padding:8px 0; border-bottom:1px solid #222; font-size:14px; display:flex; justify-content:space-between; gap:8px; }
   .recent small { color:var(--mute); }
@@ -99,6 +105,7 @@
 
   <section id="entry" hidden>
     <button class="mic" id="mic" title="Tap and say: Album by Artist">🎙</button>
+    <button class="snapbtn" id="snapId" title="Photograph the front (or the barcode on the back) and let the app find it">📷 Snap the sleeve</button>
     <label class="hint" style="display:block;margin:-2px 0 6px;cursor:pointer"><input type="checkbox" id="autoL" checked> Listen again after each add</label>
     <div class="hint" id="hint">Tap and say <b>“Kind of Blue by Miles Davis”</b></div>
     <div class="fields">
@@ -206,8 +213,7 @@ async function fixCover(r) {
   $("alts").innerHTML = `<div class="hint">Searching…</div>`;
   const q = encodeURIComponent(`${r.artist} ${r.album}`.replace(/\(.*?\)/g, ""));
   const [mb] = await Promise.all([
-    fetch(`https://musicbrainz.org/ws/2/release-group/?fmt=json&limit=6&query=${encodeURIComponent(`releasegroup:"${r.album}"`)}`)
-      .then(x => x.json()).catch(() => ({}))
+    mbJson(`release-group/?limit=6&query=${encodeURIComponent(`releasegroup:"${r.album}"`)}`)
   ]);
   const dzHits = await new Promise(resolve => {
     const cb = "dzs" + Date.now(), s = document.createElement("script");
@@ -247,10 +253,7 @@ const titleCase = s => s.replace(/\b\w/g, c => c.toUpperCase());
 async function lookupMusicBrainz(artist, album) {
   const q = [album && `releasegroup:"${album}"`, artist && `artist:"${artist}"`].filter(Boolean).join(" AND ");
   try {
-    const url = `https://musicbrainz.org/ws/2/release-group/?fmt=json&limit=5&query=${encodeURIComponent(q)}`;
-    let d = await fetch(url).then(r => r.json());
-    if (d.error) { await new Promise(r => setTimeout(r, 1200)); d = await fetch(url).then(r => r.json()); }
-    const groups = d["release-groups"] || [];
+    const groups = (await mbJson(`release-group/?limit=5&query=${encodeURIComponent(q)}`))["release-groups"] || [];
     for (const g of groups) {
       const cover = `https://coverartarchive.org/release-group/${g.id}/front-500`;
       const ok = await new Promise(r => { const i = new Image(); i.onload = () => r(true); i.onerror = () => r(false); i.src = cover; });
@@ -313,16 +316,9 @@ async function guessGenre(artist, album, m) {
   let g = m?.genreHint && mapGenre(m.genreHint);              // MusicBrainz album tags only; coarse Deezer genres wait
   if (g) return { genre: g, why: "from album tags" };
   // MusicBrainz artist tags are specific (folk rock, soul…); Deezer's are coarse (mostly "Pop"), so it goes last
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const d = await fetch(`https://musicbrainz.org/ws/2/artist/?fmt=json&limit=1&query=${encodeURIComponent(`artist:"${artist}"`)}`).then(r => r.json());
-      if (d.error) { await new Promise(r => setTimeout(r, 1200)); continue; }   // "server busy": retry once
-      const a = d.artists?.[0];
-      g = a && mapGenre((a.tags || []).sort((x, y) => y.count - x.count).map(t => t.name).join("|"));
-      if (g) return { genre: g, why: "from artist tags" };
-      break;
-    } catch { break; }
-  }
+  const a = (await mbJson(`artist/?limit=1&query=${encodeURIComponent(`artist:"${artist}"`)}`)).artists?.[0];
+  g = a && mapGenre((a.tags || []).sort((x, y) => y.count - x.count).map(t => t.name).join("|"));
+  if (g) return { genre: g, why: "from artist tags" };
   const dz = m && !m.genreHint && m.primaryGenreName ? m : await lookupDeezer(artist, album);
   g = dz && mapGenre(dz.primaryGenreName);
   if (g) return { genre: g, why: "from album tags" };
@@ -361,6 +357,9 @@ async function findCover() {
   const gg = await guessGenre($("fArtist").value.trim(), $("fAlbum").value.trim(), match);
   if (stale()) return;
   applyGenre(gg);
+  renderMatch();
+}
+function renderMatch() {
   $("preview").innerHTML = `<div class="cover"><img src="${esc(match.cover)}"></div>
     <div><div class="t" style="white-space:normal">${esc(match.collectionName)}</div>
     <div class="a">${esc(match.artistName)}</div>
@@ -383,7 +382,7 @@ function save() {
   resetEntry(); nextAlbum(); refresh(); toast(`Added “${album}”`); sync();
 }
 function resetEntry() {
-  lookupSeq++;
+  lookupSeq++; snap = null;
   if (!rec) $("hint").innerHTML = "Tap and say <b>“Kind of Blue by Miles Davis”</b>";
   $("fArtist").value = $("fAlbum").value = $("fGenre").value = ""; match = null; allowDup = false; $("dup").innerHTML = "";
   userGenre = false; $("gWhy").textContent = "";
@@ -440,6 +439,227 @@ function checkDuplicate(artist, album) {
   $("dupAdd").onclick = () => { allowDup = true; $("dup").innerHTML = ""; toast("OK, will add a second copy"); };
 }
 
+// ---------- Snap the sleeve: identify a record from a photo ----------
+// 1) barcode on the back → exact MusicBrainz release; 2) catalog number / readable text → candidates;
+// 3) candidates are ranked by how much their cover looks like your photo (works even when text is unreadable).
+const libs = {};
+const loadScript = src => libs[src] ||= new Promise((ok, fail) => {
+  const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => { delete libs[src]; fail(new Error("Couldn't load " + src)); };
+  document.head.appendChild(s);
+});
+const ZXING = "https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js";
+const TESS = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+let ocrWorker = null, snap = null;
+const loadImg = src => new Promise((ok, fail) => { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => ok(i); i.onerror = fail; i.src = src; });
+function scaled(img, max) {
+  const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement("canvas");
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); return c;
+}
+// Small lighting-tolerant fingerprint: centre crop → 12×12 colour grid, each channel normalised
+function fingerprint(img, crop = 1) {
+  const c = document.createElement("canvas"); c.width = c.height = 12; const x = c.getContext("2d");
+  const side = Math.min(img.width, img.height) * crop;
+  x.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 12, 12);
+  const p = x.getImageData(0, 0, 12, 12).data, v = [];
+  for (let ch = 0; ch < 3; ch++) {
+    const a = []; for (let i = 0; i < 144; i++) a.push(p[i * 4 + ch]);
+    const m = a.reduce((s, q) => s + q, 0) / 144, sd = Math.sqrt(a.reduce((s, q) => s + (q - m) ** 2, 0) / 144) || 1;
+    a.forEach(q => v.push((q - m) / sd));
+  }
+  return v;
+}
+const cosine = (a, b) => { let d = 0, na = 0, nb = 0; for (let i = 0; i < a.length; i++) { d += a[i] * b[i]; na += a[i] ** 2; nb += b[i] ** 2; } return d / Math.sqrt(na * nb); };
+const dzSearch = (q, n = 10) => new Promise(ok => {
+  const cb = "dzq" + Math.random().toString(36).slice(2), s = document.createElement("script");
+  const done = v => { delete window[cb]; s.remove(); ok(v); };
+  window[cb] = d => done(d?.data || []); s.onerror = () => done([]);
+  s.src = `https://api.deezer.com/search/album?output=jsonp&callback=${cb}&limit=${n}&q=${encodeURIComponent(q)}`;
+  document.body.appendChild(s); setTimeout(() => window[cb] && done([]), 8000);
+});
+// MusicBrainz allows ~1 request/second: queue calls and back off when it answers "busy" (503)
+let mbChain = Promise.resolve();
+function mbJson(path) {
+  const run = async () => {
+    for (let i = 0; i < 4; i++) {
+      try {
+        const r = await fetch(`https://musicbrainz.org/ws/2/${path}${path.includes("?") ? "&" : "?"}fmt=json`);
+        if (r.ok) { const d = await r.json(); if (!d.error) return d; }
+      } catch {}
+      await new Promise(r => setTimeout(r, 1500 * (i + 1)));
+    }
+    return {};
+  };
+  const p = mbChain.then(run);
+  mbChain = p.then(() => new Promise(r => setTimeout(r, 1100)), () => {});
+  return p;
+}
+const dzJsonp = path => new Promise(ok => {
+  const cb = "dzj" + Math.random().toString(36).slice(2), s = document.createElement("script");
+  const done = v => { delete window[cb]; s.remove(); ok(v); };
+  window[cb] = d => done(d); s.onerror = () => done(null);
+  s.src = `https://api.deezer.com/${path}${path.includes("?") ? "&" : "?"}output=jsonp&callback=${cb}`;
+  document.body.appendChild(s); setTimeout(() => window[cb] && done(null), 8000);
+});
+const fromMbRelease = (r, why) => ({ title: r.title, artist: r["artist-credit"]?.[0]?.name || "", year: (r.date || "").slice(0, 4), why,
+  thumb: `https://coverartarchive.org/release/${r.id}/front-250`, cover: `https://coverartarchive.org/release/${r.id}/front-500`,
+  rgCover: r["release-group"] && `https://coverartarchive.org/release-group/${r["release-group"].id}/front-500` });
+const fromDeezer = h => ({ title: h.title, artist: h.artist?.name || "", year: "", thumb: h.cover_medium, cover: h.cover_xl, why: "" });
+
+function snapStatus(msg) {
+  if (!snap) return;
+  $("preview").innerHTML = `<div class="cover"><img src="${snap.url}"></div><div class="hint" style="text-align:left">${msg}</div>`;
+}
+$("snapId").onclick = () => {
+  stopListening();
+  takePhoto((url, img) => {
+    resetEntry();
+    snap = { url, img, seq: ++lookupSeq };
+    identify();
+  });
+};
+async function identify() {
+  const s = snap, live = () => snap === s;
+  const big = scaled(s.img, 1600);
+  s.prints = [1, .8, .65].map(c => fingerprint(big, c));
+  s.cands = []; s.words = [];
+  // 1. Barcode
+  snapStatus("Looking for a barcode…");
+  try {
+    await loadScript(ZXING);
+    s.barcode = (await new ZXing.BrowserMultiFormatReader().decodeFromImageUrl(big.toDataURL("image/jpeg", .9))).getText();
+  } catch {}
+  if (!live()) return;
+  if (s.barcode) {
+    await barcodeLookup(s);
+    if (!live()) return;
+    if (!s.cands.length) return renderCandidates();   // read the barcode but the databases didn't answer: offer retry
+  }
+  if (!live()) return;
+  // 2. Text and catalog number (skipped when the barcode already nailed it)
+  if (!s.cands.length) {
+    snapStatus("Reading the sleeve… <br><small>The first time takes a little longer while the reader downloads.</small>");
+    try {
+      await loadScript(TESS);
+      ocrWorker ||= await Tesseract.createWorker("eng");
+      await ocrWorker.setParameters({ tessedit_pageseg_mode: "11" });
+      const { data } = await ocrWorker.recognize(big);
+      if (!live()) return;
+      s.words = data.words.filter(w => w.confidence > 55 && /[A-Za-z]{2,}/.test(w.text)).map(w => w.text.replace(/[^\w'&.-]/g, ""));
+      const cat = data.text.match(/\b([A-Z]{1,5})[\s-]?(\d{3,6})\b/);
+      if (cat) {
+        const rels = (await mbJson(`release/?query=catno:"${cat[1]} ${cat[2]}" OR catno:"${cat[1]}${cat[2]}"&limit=5`)).releases || [];
+        rels.forEach(r => s.cands.push(fromMbRelease(r, `catalog number ${cat[1]} ${cat[2]}`)));
+      }
+    } catch {}
+  }
+  if (!live()) return;
+  await snapSearch(s.words.join(" "), true);
+}
+async function barcodeLookup(s) {
+  snapStatus(`Barcode ${esc(s.barcode)} found. Looking it up…`);
+  const [mb, dz] = await Promise.all([
+    mbJson(`release/?query=barcode:${encodeURIComponent(s.barcode)}&limit=5`).then(d => d.releases || []),
+    dzJsonp(`album/upc:${encodeURIComponent(s.barcode)}`),              // Deezer also looks albums up by UPC
+  ]);
+  if (dz?.id) s.cands.push({ ...fromDeezer(dz), why: "barcode match", exact: true, look: null, text: 1, score: 2 });
+  mb.forEach(r => s.cands.push({ ...fromMbRelease(r, "barcode match"), exact: true, look: null, text: 1, score: 2 }));
+}
+// Gather candidates for a text hint (OCR words or what you say/type) and rank them against the photo
+async function snapSearch(text, first = false) {
+  const s = snap; if (!s) return; const live = () => snap === s;
+  text = (text || "").trim();
+  if (/^\d{12,14}$/.test(text)) {                             // a barcode number (typed, or "Retry")
+    s.barcode = text; s.cands = []; await barcodeLookup(s);
+    if (live() && s.cands.length) return snapSearch("", true);
+    if (live()) return renderCandidates();
+    return;
+  }
+  if (!first) s.cands = s.cands.filter(c => c.exact);
+  if (text) {
+    snapStatus(`Searching for “${esc(text.slice(0, 60))}”…`);
+    const words = text.split(/\s+/);
+    const queries = [...new Set([text, words.slice(0, 3).join(" "), words.slice(0, 2).join(" ")])].filter(q => q.length > 2);
+    const [dz, mb] = await Promise.all([
+      Promise.all(queries.map(q => dzSearch(q, 12))).then(r => r.flat()),
+      mbJson(`release/?query=${encodeURIComponent(text)}&limit=8`).then(d => d.releases || []),
+    ]);
+    if (!first) (await mbJson(`release/?query=${encodeURIComponent(`release:"${text}"`)}&limit=10`)).releases?.forEach(r => mb.push(r));
+    dz.forEach(h => s.cands.push(fromDeezer(h)));
+    mb.forEach(r => s.cands.push(fromMbRelease(r, "")));
+  }
+  if (!live()) return;
+  s.cands = s.cands.slice(0, 45);
+  snapStatus("Comparing covers with your photo…");
+  // Name agreement: how many of the words you said/typed appear in the result (strong), and how many
+  // of the result's words the sleeve reader saw (weaker, since reading is noisy)
+  const toks = t => t.split(/\s+/).map(normName).filter(w => w.length > 2);
+  const ocr = toks(s.words.join(" ")), hint = first ? [] : toks(text);
+  const has = (list, w) => list.some(o => similar(o, w) >= .8);
+  await Promise.all(s.cands.map(async c => {
+    try { const fp = fingerprint(await loadImg(c.thumb)); c.look = Math.max(...s.prints.map(p => cosine(p, fp))); }
+    catch { c.look = null; }                                   // no cover art, or the host blocks comparison
+    const tw = toks(`${c.title} ${c.artist}`), title = toks(c.title.replace(/\(.*?\)|\[.*?\]/g, ""));
+    // all your words present; long titles that merely contain them (compilations) are discounted
+    const hintRecall = hint.length ? hint.filter(w => has(tw, w)).length / hint.length *
+      Math.min(1, (hint.length + 1) / Math.max(1, title.length)) : 0;
+    const ocrPrec = tw.length ? tw.filter(w => has(ocr, w)).length / tw.length : 0;
+    c.text = Math.max(hintRecall, ocrPrec);
+    // With your hint the name decides more; with only the (noisy) sleeve reader, the cover look decides more
+    c.score = (c.exact ? 1 : 0) + (hint.length ? .6 * (c.look ?? 0) + .8 * c.text : (c.look ?? 0) + .35 * c.text);
+  }));
+  if (!live()) return;
+  s.cands.sort((a, b) => b.score - a.score);
+  // Same album from several sources/editions: keep the one that scored best (usually the best-looking cover)
+  const seen = new Set();
+  s.cands = s.cands.filter(c => { const k = normName(c.title.replace(/\(.*?\)|\[.*?\]/g, "")) + "|" + normName(c.artist);
+    if (seen.has(k)) return false; seen.add(k); return true; });
+  renderCandidates();
+}
+function renderCandidates() {
+  // Show covers we could compare, plus cover-less matches whose title fits what was read or said
+  const s = snap, top = s.cands.filter(c => c.look !== null || c.exact || c.text >= .5).slice(0, 6);
+  // "Found it" only when it's a barcode match, or the cover looks the same AND the name agrees with what was read/said
+  const sure = top[0] && (top[0].exact || (top[0].look > .6 && top[0].text >= .5 && (!top[1] || top[0].score - top[1].score > .1)));
+  $("preview").innerHTML = `<div style="width:100%">
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><div class="cover" style="width:56px;flex:0 0 56px"><img src="${s.url}"></div>
+      <div class="hint" style="text-align:left">${top.length ? (sure ? "Found it. Tap to confirm:" : "Is it one of these?")
+        : s.barcode ? `Read barcode ${esc(s.barcode)}, but the music databases didn't answer. Tap Search to try again, or type the artist.`
+        : s.words.length ? "No match yet." : "Couldn't read the sleeve. Type the artist or title below, or tap the mic and say it."}</div></div>
+    <div class="cands">${top.map((c, i) => `<button class="cand ${i === 0 && sure ? "best" : ""}" data-i="${s.cands.indexOf(c)}">
+      <img src="${esc(c.thumb)}" onerror="this.style.visibility='hidden'">
+      <div style="flex:1;min-width:0"><div class="t" style="white-space:normal">${esc(c.title)}</div><div class="a">${esc(c.artist)}${c.year ? " · " + esc(c.year) : ""}</div>
+      <div class="why">${esc([c.why, c.look > .6 ? "cover looks the same" : ""].filter(Boolean).join(" · "))}</div></div></button>`).join("")}</div>
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+      <input type="text" id="snapQ" placeholder="Not right? Say or type the artist" style="flex:1;min-width:160px;font-size:14px;padding:8px 10px">
+      <button class="chip" id="snapGo">Search</button><button class="chip" id="snapKeep">Keep my photo</button></div></div>`;
+  $("preview").querySelectorAll(".cand").forEach(b => b.onclick = () => chooseCandidate(s.cands[+b.dataset.i]));
+  if (!top.length && s.barcode) $("snapQ").value = s.barcode;
+  $("snapGo").onclick = () => snapSearch($("snapQ").value);
+  if (!top.length || !sure) $("hint").innerHTML = "Not sure? Tap the mic and say the artist or title.";
+  $("snapQ").onkeydown = e => { if (e.key === "Enter") snapSearch($("snapQ").value); };
+  $("snapKeep").onclick = () => {
+    const url = s.url; snap = null; match = { cover: url };
+    showPhoto(url); $("hint").innerHTML = "Say or type the artist and album, then Add.";
+  };
+}
+async function chooseCandidate(c) {
+  const s = snap; snap = null;
+  // Prefer the sharpest cover available: Deezer 1000px, else Cover Art Archive (release, then release-group)
+  let cover = c.cover;
+  if (cover.includes("coverartarchive")) {
+    const ok = u => loadImg(u).then(() => true, () => false);
+    cover = (await ok(c.cover)) ? c.cover : (c.rgCover && await ok(c.rgCover)) ? c.rgCover : s.url;
+    const dz = (await dzSearch(`${c.artist} ${c.title}`, 3)).find(h => similar(h.title, c.title) >= .8 && similar(h.artist?.name, c.artist) >= .7);
+    if (dz) cover = dz.cover_xl;
+  }
+  $("fArtist").value = c.artist; $("fAlbum").value = c.title;
+  match = { cover, collectionName: c.title, artistName: c.artist, releaseDate: c.year, primaryGenreName: "", photo: s.url };
+  allowDup = false; checkDuplicate(c.artist, c.title);
+  applyGenre(await guessGenre(c.artist, c.title, match));
+  renderMatch();
+}
+
 // ---------- Photo capture ----------
 // Center-crops to a square and shrinks to 500px JPEG so it fits in browser storage (~40 KB each)
 function takePhoto(cb) {
@@ -453,7 +673,7 @@ function takePhoto(cb) {
       c.width = c.height = 500;
       c.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 500, 500);
       URL.revokeObjectURL(img.src);
-      cb(c.toDataURL("image/jpeg", .75));
+      cb(c.toDataURL("image/jpeg", .75), img);
     };
     img.src = URL.createObjectURL(f);
   };
@@ -529,6 +749,7 @@ function startListening(prompt = "Listening…", retried = false) {
     clearTimeout(recTimer); recTimer = setTimeout(() => stopListening("Tap to try again."), 8000);
     if (e.results[e.results.length - 1].isFinal) {
       stopListening(`“${esc(t)}”`);
+      if (snap && $("snapQ")) { $("snapQ").value = t; return snapSearch(t); }
       const p = parseSpeech(t);
       userGenre = false;
       $("fArtist").value = titleCase(p.artist); $("fAlbum").value = titleCase(p.album);
