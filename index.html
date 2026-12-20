@@ -58,6 +58,7 @@
   .settings { text-align:left; max-width:440px; width:100%; background:var(--card); border-radius:14px; padding:20px; }
   .settings input { width:100%; margin:6px 0 12px; } .settings ol { padding-left:18px; color:var(--mute); font-size:14px; line-height:1.6; }
   .settings a { color:var(--accent); }
+  .gwhy { color:var(--accent); margin-left:6px; }
   .recent { margin-top:28px; text-align:left; }
   .recent div { padding:8px 0; border-bottom:1px solid #222; font-size:14px; display:flex; justify-content:space-between; gap:8px; }
   .recent small { color:var(--mute); }
@@ -100,7 +101,7 @@
     <div class="fields">
       <div><label>Artist</label><input type="text" id="fArtist" autocomplete="off"></div>
       <div><label>Album</label><input type="text" id="fAlbum" autocomplete="off"></div>
-      <div><label>Genre</label><select id="fGenre"></select></div>
+      <div><label>Genre <span id="gWhy" class="gwhy"></span></label><select id="fGenre"></select></div>
     </div>
     <div id="dup"></div>
     <input type="file" id="cam" accept="image/*" capture="environment" hidden>
@@ -242,8 +243,10 @@ const titleCase = s => s.replace(/\b\w/g, c => c.toUpperCase());
 async function lookupMusicBrainz(artist, album) {
   const q = [album && `releasegroup:"${album}"`, artist && `artist:"${artist}"`].filter(Boolean).join(" AND ");
   try {
-    const res = await fetch(`https://musicbrainz.org/ws/2/release-group/?fmt=json&limit=5&query=${encodeURIComponent(q)}`);
-    const groups = (await res.json())["release-groups"] || [];
+    const url = `https://musicbrainz.org/ws/2/release-group/?fmt=json&limit=5&query=${encodeURIComponent(q)}`;
+    let d = await fetch(url).then(r => r.json());
+    if (d.error) { await new Promise(r => setTimeout(r, 1200)); d = await fetch(url).then(r => r.json()); }
+    const groups = d["release-groups"] || [];
     for (const g of groups) {
       const cover = `https://coverartarchive.org/release-group/${g.id}/front-500`;
       const ok = await new Promise(r => { const i = new Image(); i.onload = () => r(true); i.onerror = () => r(false); i.src = cover; });
@@ -286,6 +289,48 @@ function deezerJsonp(path) {
   });
 }
 
+// ---------- Genre guess ----------
+// Layered: strong title cues → how you've filed this artist → album tags → artist tags. A manual pick always wins.
+const TITLE_CUES = [
+  [/christmas|holiday|noel|carols|winter wonderland|sleigh/i, "Holiday"],
+  [/soundtrack|motion picture|\bost\b|\bscore\b|from the film/i, "Soundtrack"],
+  [/original (broadway )?cast|cast recording|musical/i, "Musicals"],
+  [/symphon|concerto|sonata|philharmonic|orchestra|quartet in|nocturne|requiem/i, "Classical/Jazz"],
+];
+let userGenre = false;
+async function guessGenre(artist, album, m) {
+  const cue = TITLE_CUES.find(([re]) => re.test(`${album} ${artist}`));
+  if (cue) return { genre: cue[1], why: "from the title" };
+  // Most common genre you've used for this artist (fuzzy name match)
+  const counts = {};
+  all().filter(r => !GENERIC_ARTIST.test(r.artist) && similar(r.artist, artist) >= .85).forEach(r => counts[r.genre] = (counts[r.genre] || 0) + 1);
+  const mine = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+  if (mine) return { genre: mine[0], why: "how you file this artist" };
+  let g = m?.genreHint && mapGenre(m.genreHint);              // MusicBrainz album tags only; coarse Deezer genres wait
+  if (g) return { genre: g, why: "from album tags" };
+  // MusicBrainz artist tags are specific (folk rock, soul…); Deezer's are coarse (mostly "Pop"), so it goes last
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const d = await fetch(`https://musicbrainz.org/ws/2/artist/?fmt=json&limit=1&query=${encodeURIComponent(`artist:"${artist}"`)}`).then(r => r.json());
+      if (d.error) { await new Promise(r => setTimeout(r, 1200)); continue; }   // "server busy": retry once
+      const a = d.artists?.[0];
+      g = a && mapGenre((a.tags || []).sort((x, y) => y.count - x.count).map(t => t.name).join("|"));
+      if (g) return { genre: g, why: "from artist tags" };
+      break;
+    } catch { break; }
+  }
+  const dz = m && !m.genreHint && m.primaryGenreName ? m : await lookupDeezer(artist, album);
+  g = dz && mapGenre(dz.primaryGenreName);
+  if (g) return { genre: g, why: "from album tags" };
+  return { genre: "", why: "" };
+}
+function applyGenre({ genre, why }) {
+  if (userGenre) return;                                       // never overwrite a manual choice
+  if (genre && ![...$("fGenre").options].some(o => o.value === genre)) $("fGenre").add(new Option(genre));
+  $("fGenre").value = genre;
+  $("gWhy").textContent = genre ? `· auto, ${why}` : "· couldn't guess, please pick";
+}
+
 async function findCover() {
   const artist = $("fArtist").value.trim(), album = $("fAlbum").value.trim();
   if (!artist && !album) return;
@@ -294,8 +339,7 @@ async function findCover() {
   $("preview").innerHTML = `<div class="hint" style="margin:auto">Searching…</div>`;
   match = await lookupMusicBrainz(artist, album) || await lookupDeezer(artist, album);
   if (!match) {
-    const known = all().find(r => similar(r.artist, artist) >= .85);
-    $("fGenre").value = known?.genre || "";
+    applyGenre(await guessGenre(artist, album, null));
     $("preview").innerHTML = `<div style="margin:auto;text-align:center">
       <div class="hint" style="margin-bottom:10px">No cover found online. Take a picture of the sleeve?</div>
       <button class="btn cam" id="snap">📷 Take a photo</button></div>`;
@@ -306,11 +350,7 @@ async function findCover() {
   if (!$("dup").innerHTML) checkDuplicate(match.artistName, match.collectionName);
   if (!artist) $("fArtist").value = match.artistName;
   if (!album) $("fAlbum").value = match.collectionName;
-  // Prefer the genre already used for this artist in the collection, else map the looked-up genre tags
-  const known = all().find(r => r.artist.toLowerCase() === $("fArtist").value.trim().toLowerCase());
-  const g = known?.genre || mapGenre(match.genreHint || match.primaryGenreName);
-  $("fGenre").value = "";
-  if (g) { if (![...$("fGenre").options].some(o => o.value === g)) $("fGenre").add(new Option(g)); $("fGenre").value = g; }
+  applyGenre(await guessGenre($("fArtist").value.trim(), $("fAlbum").value.trim(), match));
   $("preview").innerHTML = `<div class="cover"><img src="${esc(match.cover)}"></div>
     <div><div class="t" style="white-space:normal">${esc(match.collectionName)}</div>
     <div class="a">${esc(match.artistName)}</div>
@@ -334,6 +374,7 @@ function save() {
 }
 function resetEntry() {
   $("fArtist").value = $("fAlbum").value = $("fGenre").value = ""; match = null; allowDup = false; $("dup").innerHTML = "";
+  userGenre = false; $("gWhy").textContent = "";
   $("preview").innerHTML = `<div class="hint" style="margin:auto">Cover will appear here</div>`;
 }
 
@@ -425,6 +466,7 @@ $("mic").onclick = () => {
     $("hint").textContent = `“${t}”`;
     if (e.results[e.results.length - 1].isFinal) {
       const p = parseSpeech(t);
+      userGenre = false;
       $("fArtist").value = titleCase(p.artist); $("fAlbum").value = titleCase(p.album);
       findCover();
     }
@@ -550,6 +592,7 @@ $("grid").onclick = e => { const c = e.target.closest(".rec"); if (c) openRecord
 $("modal").onclick = e => { if (e.target.id === "modal") $("modal").classList.remove("on"); };
 $("q").oninput = renderGrid; $("sort").onchange = renderGrid;
 $("find").onclick = findCover; $("save").onclick = save; $("export").onclick = exportData;
+$("fGenre").onchange = () => { userGenre = !!$("fGenre").value; $("gWhy").textContent = userGenre ? "· your choice" : ""; };
 $("fAlbum").onkeydown = e => { if (e.key === "Enter") findCover(); };
 
 // Load: with a token read the live file from GitHub (no Pages deploy lag); otherwise the published copy
