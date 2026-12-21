@@ -422,12 +422,23 @@ function resetEntry() {
 // ---------- Duplicate check ----------
 // Fuzzy: ignores case, "the", punctuation, "&"/"and", bracketed notes; tolerates small spelling/speech differences
 let allowDup = false;
+// Bracketed edition labels are ignored ("(Remastered)", "[Deluxe]"); other brackets are part of the name
+// ("(Taylor's Version)" is a different album from the original)
+const BRACKET_NOISE = /remaster|deluxe|legacy|anniversary|expanded|mono|stereo|bonus|reissue|edition|\bmix\b|cast recording|soundtrack|motion picture/i;
 const normName = s => (s || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-  .replace(/\(.*?\)|\[.*?\]/g, "").replace(/&/g, "and").replace(/\bthe\b/g, "").replace(/[^a-z0-9]/g, "");
+  .replace(/[(\[]([^)\]]*)[)\]]/g, (m, inner) => BRACKET_NOISE.test(inner) ? "" : " " + inner)
+  .replace(/&/g, "and").replace(/\bthe\b/g, "").replace(/[^a-z0-9]/g, "");
+// Numbers distinguish albums ("Vol. 1" vs "Vol. 2", "1989" vs "1984"): different numbers → not the same
+const nums = s => (s || "").replace(/[(\[]([^)\]]*)[)\]]/g, (m, inner) => BRACKET_NOISE.test(inner) ? "" : m).match(/\d+/g)?.map(Number).join(",") || "";
 function similar(a, b) {
+  const na = nums(a), nb = nums(b);
+  if (na && nb && na !== nb) return 0;
   a = normName(a); b = normName(b);
   if (!a || !b) return 0;
-  if (a === b || a.includes(b) || b.includes(a)) return Math.min(a.length, b.length) / Math.max(a.length, b.length) > .6 ? 1 : .8;
+  if (a === b) return 1;
+  // One name inside the other only counts when it's most of it ("Strange Trail" ⊂ "Strange Trails"),
+  // not a fragment ("red" inside "tortuRED poets department")
+  if ((a.includes(b) || b.includes(a)) && Math.min(a.length, b.length) / Math.max(a.length, b.length) > .6) return 1;
   const d = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     let prev = d[0]; d[0] = i;
