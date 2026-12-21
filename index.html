@@ -2,19 +2,37 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#111">
 <title>Freriks Vinyl</title>
 <style>
   :root { --bg:#111; --card:#1c1c1c; --fg:#f2f2f2; --mute:#8a8a8a; --accent:#e4b363; }
   * { box-sizing:border-box; }
+  html, body { -webkit-text-size-adjust:100%; text-size-adjust:100%; overflow-x:hidden; max-width:100%; }
+  [hidden] { display:none !important; }
+  /* iOS zooms into any text box under 16px; keep every input at 16px */
+  input, select, textarea { font-size:16px !important; max-width:100%; }
+  #entry, #entry * { min-width:0; overflow-wrap:anywhere; }
+  .preview > div { flex:1; min-width:0; }
+  .preview > .hint { text-align:center; }
+  #entry .ph { overflow-wrap:normal; word-break:normal; overflow:hidden; font-size:12px; line-height:1.2; }
+  .dup .ph, .preview .cover .ph { font-size:9px; padding:4px; }
+  .t, .a { max-width:100%; }
   body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif; background:var(--bg); color:var(--fg); }
   header { position:sticky; top:0; z-index:5; background:rgba(17,17,17,.94); backdrop-filter:blur(8px);
            padding:14px 18px 10px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
   h1 { font-size:20px; margin:0; font-weight:600; letter-spacing:.5px; }
   h1 span { color:var(--mute); font-weight:400; font-size:14px; margin-left:6px; }
-  .tabs { margin-left:auto; display:flex; background:var(--card); border-radius:999px; padding:3px; }
+  .hdr-r { margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
+  @media (max-width:520px) {
+    header { gap:8px; padding:12px 14px 8px; }
+    h1 { font-size:18px; width:100%; display:flex; align-items:baseline; justify-content:space-between; }
+    .hdr-r { margin-left:0; width:100%; justify-content:space-between; }
+    .sync { padding:5px 9px; }
+    main { padding:10px 14px 60px; }
+  }
+  .tabs { display:flex; background:var(--card); border-radius:999px; padding:3px; }
   .tabs button { border:0; background:none; color:var(--mute); padding:8px 18px; border-radius:999px; font-size:14px; cursor:pointer; }
   .tabs button.on { background:var(--fg); color:#111; }
   .bar { width:100%; display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; }
@@ -49,8 +67,13 @@
   .btn { border:0; border-radius:10px; padding:13px 18px; font-size:16px; cursor:pointer; background:var(--fg); color:#111; font-weight:600; }
   .btn.ghost { background:none; color:var(--mute); border:1px solid #333; font-weight:400; }
   .row { display:flex; gap:10px; justify-content:center; margin-top:14px; flex-wrap:wrap; }
-  .dup { background:#3a2a12; border:1px solid var(--accent); border-radius:12px; padding:12px; margin-bottom:12px; text-align:left; display:flex; gap:12px; align-items:center; }
-  .dup .cover { width:64px; flex:0 0 64px; }
+  .dup { background:#3a2a12; border:1px solid var(--accent); border-radius:12px; padding:12px; margin-bottom:12px; text-align:left;
+         display:grid; grid-template-columns:64px 1fr; gap:4px 12px; align-items:center; }
+  .dup .cover { width:64px; }
+  .dup .acts { grid-column:1 / -1; display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
+  .dup .acts .btn { padding:10px 8px; font-size:14px; }
+  .dup .acts #dupSkip { grid-column:1 / -1; }
+  .dup .fixes { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
   .dup b { color:var(--accent); }
   .btn.cam { background:var(--accent); }
   .sync { font-size:12px; color:var(--mute); border:1px solid #333; border-radius:999px; padding:5px 10px; background:none; cursor:pointer; }
@@ -62,13 +85,14 @@
   .gwhy { color:var(--accent); margin-left:6px; }
   .snapbtn { border:1px solid var(--accent); background:none; color:var(--accent); border-radius:999px; padding:9px 18px; font-size:15px; cursor:pointer; margin:0 auto 10px; display:block; }
   .cands { width:100%; display:grid; gap:8px; }
-  .cand { display:flex; gap:10px; align-items:center; background:#151515; border:1px solid #2a2a2a; border-radius:10px; padding:8px; cursor:pointer; text-align:left; color:var(--fg); }
+  .cand { width:100%; min-width:0; display:flex; gap:10px; align-items:center; background:#151515; border:1px solid #2a2a2a; border-radius:10px; padding:8px; cursor:pointer; text-align:left; color:var(--fg); }
   .cand.best { border-color:var(--accent); }
   .cand img { width:56px; height:56px; object-fit:cover; border-radius:4px; flex:0 0 56px; }
   .cand .why { font-size:11px; color:var(--accent); }
   .crop { max-width:560px; width:100%; text-align:center; }
   .crop .stage { position:relative; display:inline-block; touch-action:none; user-select:none; }
-  .crop canvas { display:block; max-width:100%; max-height:62vh; border-radius:6px; }
+  .crop canvas { display:block; width:auto; height:auto; max-width:min(100%, calc(100vw - 40px)); max-height:62vh; border-radius:6px; }
+  .crop .stage { max-width:100%; }
   .crop svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
   .crop .h { position:absolute; width:34px; height:34px; margin:-17px 0 0 -17px; border-radius:50%; border:3px solid var(--accent);
              background:rgba(0,0,0,.35); touch-action:none; cursor:grab; }
@@ -90,11 +114,13 @@
 <body>
 <header>
   <h1>Freriks Vinyl<span id="total"></span></h1>
-  <button class="sync" id="sync" title="Cloud save settings">Not connected</button>
-  <button class="sync" id="syncNow" title="Upload pending changes and download the latest collection">⟳ Sync</button>
-  <div class="tabs">
-    <button id="tabView" class="on">Display</button>
-    <button id="tabEntry">Add</button>
+  <div class="hdr-r">
+    <button class="sync" id="sync" title="Cloud save settings">Not connected</button>
+    <button class="sync" id="syncNow" title="Upload pending changes and download the latest collection">⟳ Sync</button>
+    <div class="tabs">
+      <button id="tabView" class="on">Display</button>
+      <button id="tabEntry">Add</button>
+    </div>
   </div>
 </header>
 
@@ -455,14 +481,14 @@ function checkDuplicate(artist, album) {
   const d = findDuplicate(artist, album);
   if (!d) { $("dup").innerHTML = ""; return; }
   const copies = all().filter(r => similar(r.album, d.album) >= .8 && similar(r.artist, d.artist) >= .7).length;
-  $("dup").innerHTML = `<div class="dup"><div class="cover">${coverHtml(d)}</div><div style="flex:1">
+  $("dup").innerHTML = `<div class="dup"><div class="cover">${coverHtml(d)}</div><div>
     <div><b>Already in your collection${copies > 1 ? ` (${copies} copies)` : ""}</b></div>
-    <div class="t" style="white-space:normal">${esc(d.album)}</div><div class="a">${esc(d.artist)} · ${esc(d.genre)}</div>
-    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn" id="dupSkip" style="padding:8px 14px;font-size:14px">Skip, next album</button>
-      <button class="btn ghost" id="dupFix" style="padding:8px 14px;font-size:14px">Update cover</button>
-      <button class="btn ghost" id="dupAdd" style="padding:8px 14px;font-size:14px">Add another copy</button></div>
-    <div id="dupFixRow" hidden style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+    <div class="t" style="white-space:normal">${esc(d.album)}</div><div class="a">${esc(d.artist)} · ${esc(d.genre)}</div></div>
+    <div class="acts">
+      <button class="btn" id="dupSkip">Skip, next album</button>
+      <button class="btn ghost" id="dupFix">Update cover</button>
+      <button class="btn ghost" id="dupAdd">Add another copy</button></div>
+    <div id="dupFixRow" class="fixes" hidden>
       <button class="chip" id="dupUseFound">Use cover found below</button>
       <button class="chip" id="dupPhoto">📷 Take photo</button>
       <button class="chip" id="dupMore">Choose another…</button></div></div></div>`;
@@ -679,7 +705,7 @@ function renderCandidates() {
       <div style="flex:1;min-width:0"><div class="t" style="white-space:normal">${esc(c.title)}</div><div class="a">${esc(c.artist)}${c.year ? " · " + esc(c.year) : ""}</div>
       <div class="why">${esc([c.why, c.look > .6 ? "cover looks the same" : ""].filter(Boolean).join(" · "))}</div></div></button>`).join("")}</div>
     <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
-      <input type="text" id="snapQ" placeholder="Not right? Say or type the artist" style="flex:1;min-width:160px;font-size:14px;padding:8px 10px">
+      <input type="text" id="snapQ" placeholder="Not right? Say or type the artist" style="flex:1 1 180px;padding:8px 10px">
       <button class="chip" id="snapGo">Search</button><button class="chip" id="snapKeep">Keep my photo</button></div></div>`;
   $("preview").querySelectorAll(".cand").forEach(b => b.onclick = () => chooseCandidate(s.cands[+b.dataset.i]));
   if (!top.length && s.barcode) $("snapQ").value = s.barcode;
