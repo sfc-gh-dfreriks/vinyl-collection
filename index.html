@@ -154,6 +154,7 @@
     </div>
     <div class="row">
       <button class="btn ghost" id="export">Export (.json / .csv)</button>
+      <button class="btn ghost" id="lockAdd">🔒 Lock</button>
     </div>
     <div class="recent" id="recent"></div>
   </section>
@@ -1157,11 +1158,49 @@ $("sync").onclick = openSettings;
 
 // Wiring
 function refresh() { renderGenres(); renderGrid(); renderRecent(); }
+// ---------- Add-section password ----------
+// Only a salted PBKDF2 fingerprint is stored here, never the password. This keeps casual visitors out of the
+// Add page; changes to the collection are protected separately by the GitHub token on your own devices.
+const PW = { salt: "244a9fa0087169e59016196e38dcff2d", iter: 200000, hash: "8aad9d0e37985729b1a2591ce0bbd6d8d531055a76183cd4dbd2ef6ced22bc0d" };
+const unlocked = () => [localStorage, sessionStorage].some(st => st.getItem("frerikVinylUnlock") === PW.hash);
+async function pwHash(text) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(text), "PBKDF2", false, ["deriveBits"]);
+  const salt = Uint8Array.from(PW.salt.match(/../g), h => parseInt(h, 16));
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: PW.iter }, key, 256);
+  return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function askPassword(onOk) {
+  $("sheet").innerHTML = `<div class="settings" style="text-align:center">
+    <h2 style="margin-top:0">🔒 Add records</h2>
+    <p class="hint">Enter the password to add or edit records.</p>
+    <input type="password" id="pwIn" autocomplete="current-password" placeholder="Password" style="width:100%">
+    <label class="hint" style="display:block;margin:10px 0;cursor:pointer"><input type="checkbox" id="pwKeep" checked> Remember on this device</label>
+    <div class="hint" id="pwMsg" style="min-height:20px;color:var(--accent)"></div>
+    <div class="row"><button class="btn ghost" id="pwCancel">Cancel</button><button class="btn" id="pwGo">Unlock</button></div></div>`;
+  $("modal").classList.add("on"); setTimeout(() => $("pwIn").focus(), 50);
+  const go = async () => {
+    const v = $("pwIn").value; if (!v) return;
+    $("pwMsg").textContent = "Checking…";
+    if (await pwHash(v) !== PW.hash) { $("pwMsg").textContent = "That's not it. Try again."; $("pwIn").select(); return; }
+    ($("pwKeep").checked ? localStorage : sessionStorage).setItem("frerikVinylUnlock", PW.hash);
+    $("modal").classList.remove("on"); onOk();
+  };
+  $("pwGo").onclick = go;
+  $("pwIn").onkeydown = e => { if (e.key === "Enter") go(); };
+  $("pwCancel").onclick = () => $("modal").classList.remove("on");
+}
+function lockAdd() {
+  localStorage.removeItem("frerikVinylUnlock"); sessionStorage.removeItem("frerikVinylUnlock");
+  stopListening(); mode("view"); toast("Add section locked");
+}
+
 function mode(m) {
+  if (m === "entry" && !unlocked()) { mode("view"); return askPassword(() => mode("entry")); }
   $("view").hidden = m !== "view"; $("entry").hidden = m !== "entry";
   $("tabView").classList.toggle("on", m === "view"); $("tabEntry").classList.toggle("on", m === "entry");
   location.hash = m === "entry" ? "add" : "";
 }
+$("lockAdd").onclick = lockAdd;
 $("tabView").onclick = () => mode("view");
 $("tabEntry").onclick = () => mode("entry");
 $("genres").onclick = e => { const g = e.target.dataset.g; if (g) { genre = g; refresh(); } };
