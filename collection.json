@@ -136,27 +136,11 @@
   "added": "2026-01-01"
  },
  {
-  "artist": "Berlin Philharmonic",
-  "album": "Bartok for Strings",
-  "genre": "Classical/Jazz",
-  "cover": "https://cdn-images.dzcdn.net/images/cover/afcfb1667395836238996625e1e3cbe5/1000x1000-000000-80-0-0.jpg",
-  "id": "r17",
-  "added": "2026-01-01"
- },
- {
   "artist": "Big Red Machine",
   "album": "How Long Do You Think It's Going to Last",
   "genre": "Folk",
   "cover": "https://cdn-images.dzcdn.net/images/cover/7c2c6a70c7b41c57c4798530ffaeb7ca/1000x1000-000000-80-0-0.jpg",
   "id": "r18",
-  "added": "2026-01-01"
- },
- {
-  "artist": "Bill Evans Trio",
-  "album": "Riverside",
-  "genre": "Jazz",
-  "cover": "https://cdn-images.dzcdn.net/images/cover/cabdca9c90e71790d095946f59e3903b/1000x1000-000000-80-0-0.jpg",
-  "id": "r19",
   "added": "2026-01-01"
  },
  {
@@ -189,14 +173,6 @@
   "genre": "Holiday",
   "cover": "https://cdn-images.dzcdn.net/images/cover/627ead5e3450b1ce586736ee58df8770/1000x1000-000000-80-0-0.jpg",
   "id": "r23",
-  "added": "2026-01-01"
- },
- {
-  "artist": "Bing Crosby",
-  "album": "Merry Christmas",
-  "genre": "Holiday",
-  "cover": "https://cdn-images.dzcdn.net/images/cover/fd76b59b42823efa705ef2620965507c/1000x1000-000000-80-0-0.jpg",
-  "id": "r24",
   "added": "2026-01-01"
  },
  {
@@ -277,14 +253,6 @@
   "genre": "Alternative Rock",
   "cover": "https://cdn-images.dzcdn.net/images/cover/36acbefe83e794e489d5812efd2c2ef1/1000x1000-000000-80-0-0.jpg",
   "id": "r34",
-  "added": "2026-01-01"
- },
- {
-  "artist": "Bruno Walker",
-  "album": "Bhrams Symphony #4",
-  "genre": "Classical/Jazz",
-  "cover": "",
-  "id": "r35",
   "added": "2026-01-01"
  },
  {
@@ -424,14 +392,6 @@
   "added": "2026-01-01"
  },
  {
-  "artist": "Disneys All Time Favorites",
-  "album": "Christmas Favorites",
-  "genre": "Holiday",
-  "cover": "https://cdn-images.dzcdn.net/images/cover/782dfd04eb29f723b95ff6ca2252940a/1000x1000-000000-80-0-0.jpg",
-  "id": "r53",
-  "added": "2026-01-01"
- },
- {
   "artist": "Dixie Chicks",
   "album": "Wide Open Spaces",
   "genre": "Country",
@@ -453,14 +413,6 @@
   "genre": "Jazz",
   "cover": "https://cdn-images.dzcdn.net/images/cover/b7209518527dccb59b197eea2a5c4d23/1000x1000-000000-80-0-0.jpg",
   "id": "r56",
-  "added": "2026-01-01"
- },
- {
-  "artist": "Duke Ellington/Coltrane",
-  "album": "Duke Ellingon/Coltrane",
-  "genre": "Jazz",
-  "cover": "https://cdn-images.dzcdn.net/images/cover/4b9b9e345791d561054e471079dc0f2d/1000x1000-000000-80-0-0.jpg",
-  "id": "r57",
   "added": "2026-01-01"
  },
  {
@@ -821,14 +773,6 @@
   "genre": "Folk",
   "cover": "https://cdn-images.dzcdn.net/images/cover/3848021e173e3df0fbdb1b1dd156b038/1000x1000-000000-80-0-0.jpg",
   "id": "r102",
-  "added": "2026-01-01"
- },
- {
-  "artist": "Iron and Wine",
-  "album": "Archive Series 5",
-  "genre": "Folk",
-  "cover": "https://cdn-images.dzcdn.net/images/cover/d16457b3213760d8dc6b3cb614df7ef9/1000x1000-000000-80-0-0.jpg",
-  "id": "r103",
   "added": "2026-01-01"
  },
  {
@@ -1280,14 +1224,6 @@
   "added": "2026-01-01"
  },
  {
-  "artist": "Matchbox 20",
-  "album": "Yourself or someone like you",
-  "genre": "Alternative Rock",
-  "cover": "https://coverartarchive.org/release-group/dbb71f1a-f9cb-3586-ba93-94150398368d/front-500",
-  "id": "r161",
-  "added": "2026-01-01"
- },
- {
   "artist": "Matt Kearny",
   "album": "January Flower",
   "genre": "Alternative Rock",
@@ -1325,14 +1261,6 @@
   "genre": "Classical/Jazz",
   "cover": "https://cdn-images.dzcdn.net/images/cover/8be932176ccd5e0c1e4bd132dad18a0e/1000x1000-000000-80-0-0.jpg",
   "id": "r166",
-  "added": "2026-01-01"
- },
- {
-  "artist": "Montovani",
-  "album": "Music from the Films",
-  "genre": "Classical/Jazz",
-  "cover": "",
-  "id": "r167",
   "added": "2026-01-01"
  },
  {
@@ -2232,14 +2160,6 @@
   "added": "2026-01-01"
  },
  {
-  "artist": "The Head and the Heart",
-  "album": "Pike Place Session",
-  "genre": "Indie Rock",
-  "cover": "",
-  "id": "r282",
-  "added": "2026-01-01"
- },
- {
   "artist": "The Highwaywomen",
   "album": "The Highwaywomen",
   "genre": "Country",
@@ -2280,27 +2200,11 @@
   "added": "2026-01-01"
  },
  {
-  "artist": "The Lumineers",
-  "album": "III",
-  "genre": "Indie Rock",
-  "cover": "https://cdn-images.dzcdn.net/images/cover/209c2c363ca31898f27cb734e755e47d/1000x1000-000000-80-0-0.jpg",
-  "id": "r288",
-  "added": "2026-01-01"
- },
- {
   "artist": "The Oh Hellos",
   "album": "Zephyrus",
   "genre": "Indie Rock",
   "cover": "https://cdn-images.dzcdn.net/images/cover/4c142ae59920a8fb96b0ac9cf10cddc3/1000x1000-000000-80-0-0.jpg",
   "id": "r289",
-  "added": "2026-01-01"
- },
- {
-  "artist": "The Oh Hellos",
-  "album": "Euros / Notus",
-  "genre": "Alternative Rock",
-  "cover": "",
-  "id": "r290",
   "added": "2026-01-01"
  },
  {
@@ -2384,14 +2288,6 @@
   "added": "2026-01-01"
  },
  {
-  "artist": "Tom Petty and the Heartbreakers",
-  "album": "Finding Wildflower",
-  "genre": "Rock",
-  "cover": "https://cdn-images.dzcdn.net/images/cover/f04bccaed50eddd323fea164624b70fe/1000x1000-000000-80-0-0.jpg",
-  "id": "r301",
-  "added": "2026-01-01"
- },
- {
   "artist": "Tony Bennett & Lady Gaga",
   "album": "Love for Sale",
   "genre": "Crooner",
@@ -2456,14 +2352,6 @@
   "added": "2026-01-01"
  },
  {
-  "artist": "U2",
-  "album": "The Joshua Tree",
-  "genre": "Rock",
-  "cover": "https://cdn-images.dzcdn.net/images/cover/7fc90589ea55c4a71e7d50225267862e/1000x1000-000000-80-0-0.jpg",
-  "id": "r310",
-  "added": "2026-01-01"
- },
- {
   "artist": "Vampire Weekend",
   "album": "Father of the Bride",
   "genre": "Alternative Rock",
@@ -2493,14 +2381,6 @@
   "genre": "Classical/Jazz",
   "cover": "https://cdn-images.dzcdn.net/images/cover/c6e93f6a8a789b97a41d5704ffc3d093/1000x1000-000000-80-0-0.jpg",
   "id": "r314",
-  "added": "2026-01-01"
- },
- {
-  "artist": "Various Artists",
-  "album": "Passionate Percussion",
-  "genre": "Classical/Jazz",
-  "cover": "https://cdn-images.dzcdn.net/images/cover/713ccd0c0b6f9a98047631bbfa72a828/1000x1000-000000-80-0-0.jpg",
-  "id": "r315",
   "added": "2026-01-01"
  },
  {
@@ -2541,14 +2421,6 @@
   "genre": "Holiday",
   "cover": "",
   "id": "r320",
-  "added": "2026-01-01"
- },
- {
-  "artist": "Various Artists",
-  "album": "Christmas Favorites",
-  "genre": "Holiday",
-  "cover": "https://cdn-images.dzcdn.net/images/cover/782dfd04eb29f723b95ff6ca2252940a/1000x1000-000000-80-0-0.jpg",
-  "id": "r321",
   "added": "2026-01-01"
  },
  {
@@ -2749,14 +2621,6 @@
   "genre": "Alternative Rock",
   "cover": "https://cdn-images.dzcdn.net/images/cover/470b179cc499f76813311609e4e3b9b9/1000x1000-000000-80-0-0.jpg",
   "id": "r346",
-  "added": "2026-01-01"
- },
- {
-  "artist": "Oh Wonder",
-  "album": "No Else can Wear Your Crown",
-  "genre": "Indie Rock",
-  "cover": "https://cdn-images.dzcdn.net/images/cover/d931f3c79abd26f4f2fe36fbd3867542/1000x1000-000000-80-0-0.jpg",
-  "id": "r347",
   "added": "2026-01-01"
  },
  {
