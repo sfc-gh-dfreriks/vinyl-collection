@@ -66,6 +66,12 @@
   .cand.best { border-color:var(--accent); }
   .cand img { width:56px; height:56px; object-fit:cover; border-radius:4px; flex:0 0 56px; }
   .cand .why { font-size:11px; color:var(--accent); }
+  .crop { max-width:560px; width:100%; text-align:center; }
+  .crop .stage { position:relative; display:inline-block; touch-action:none; user-select:none; }
+  .crop canvas { display:block; max-width:100%; max-height:62vh; border-radius:6px; }
+  .crop svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  .crop .h { position:absolute; width:34px; height:34px; margin:-17px 0 0 -17px; border-radius:50%; border:3px solid var(--accent);
+             background:rgba(0,0,0,.35); touch-action:none; cursor:grab; }
   .recent { margin-top:28px; text-align:left; }
   .recent div { padding:8px 0; border-bottom:1px solid #222; font-size:14px; display:flex; justify-content:space-between; gap:8px; }
   .recent small { color:var(--mute); }
@@ -602,8 +608,12 @@ async function snapSearch(text, first = false) {
   if (!first) s.cands = s.cands.filter(c => c.exact);
   if (text) {
     snapStatus(`Searching for “${esc(text.slice(0, 60))}”…`);
-    const words = text.split(/\s+/);
-    const queries = [...new Set([text, words.slice(0, 3).join(" "), words.slice(0, 2).join(" ")])].filter(q => q.length > 2);
+    const words = text.split(/\s+/).filter(Boolean);
+    // Whole text, plus every run of 2–3 consecutive words (the title is usually printed together, e.g. "Kind of Blue")
+    const runs = [];
+    for (const n of [3, 2]) for (let i = 0; i + n <= words.length; i++) runs.push(words.slice(i, i + n).join(" "));
+    const meaningful = q => q.split(" ").filter(w => w.length > 2).length >= (q.split(" ").length > 2 ? 2 : 1);
+    const queries = [...new Set([text, ...runs.filter(meaningful)])].filter(q => q.length > 3).slice(0, first ? 8 : 4);
     const [dz, mb] = await Promise.all([
       Promise.all(queries.map(q => dzSearch(q, 12))).then(r => r.flat()),
       mbJson(`release/?query=${encodeURIComponent(text)}&limit=8`).then(d => d.releases || []),
@@ -627,7 +637,9 @@ async function snapSearch(text, first = false) {
     // all your words present; long titles that merely contain them (compilations) are discounted
     const hintRecall = hint.length ? hint.filter(w => has(tw, w)).length / hint.length *
       Math.min(1, (hint.length + 1) / Math.max(1, title.length)) : 0;
-    const ocrPrec = tw.length ? tw.filter(w => has(ocr, w)).length / tw.length : 0;
+    // share of the result's words seen on the sleeve, discounted when only one or two short words matched
+    const seen = tw.filter(w => has(ocr, w)).length;
+    const ocrPrec = tw.length ? seen / tw.length * Math.min(1, seen / 3) : 0;
     c.text = Math.max(hintRecall, ocrPrec);
     // With your hint the name decides more; with only the (noisy) sleeve reader, the cover look decides more
     c.score = (c.exact ? 1 : 0) + (hint.length ? .6 * (c.look ?? 0) + .8 * c.text : (c.look ?? 0) + .35 * c.text);
@@ -642,7 +654,8 @@ async function snapSearch(text, first = false) {
 }
 function renderCandidates() {
   // Show covers we could compare, plus cover-less matches whose title fits what was read or said
-  const s = snap, top = s.cands.filter(c => c.look !== null || c.exact || c.text >= .5).slice(0, 6);
+  // Only show plausible ones: a barcode match, the name agrees, or the cover clearly looks alike
+  const s = snap, top = s.cands.filter(c => c.exact || c.text >= .5 || (c.look ?? 0) > .7).slice(0, 6);
   // "Found it" only when it's a barcode match, or the cover looks the same AND the name agrees with what was read/said
   const sure = top[0] && (top[0].exact || (top[0].look > .6 && top[0].text >= .5 && (!top[1] || top[0].score - top[1].score > .1)));
   $("preview").innerHTML = `<div style="width:100%">
@@ -687,22 +700,163 @@ async function chooseCandidate(c) {
 
 // ---------- Photo capture ----------
 // Center-crops to a square and shrinks to 500px JPEG so it fits in browser storage (~40 KB each)
+// Every photo goes through the trimmer: find the sleeve, straighten it, cut away the table/floor.
+// cb(dataUrl for storage (600px), canvas for analysis (up to 1200px))
 function takePhoto(cb) {
   const input = $("cam");
   input.value = "";
   input.onchange = () => {
     const f = input.files[0]; if (!f) return;
     const img = new Image();
-    img.onload = () => {
-      const side = Math.min(img.width, img.height), c = document.createElement("canvas");
-      c.width = c.height = 500;
-      c.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 500, 500);
-      URL.revokeObjectURL(img.src);
-      cb(c.toDataURL("image/jpeg", .75), img);
-    };
+    img.onload = () => { URL.revokeObjectURL(img.src); openCropper(scaled(img, 1600), cb); };
     img.src = URL.createObjectURL(f);
   };
   input.click();
+}
+
+// ---------- Sleeve trimming (OpenCV.js, loaded on first photo) ----------
+const OPENCV = "https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js";
+let cvReady = null;
+function loadCV() {
+  return cvReady ||= loadScript(OPENCV).then(async () => {
+    const c = window.cv;
+    // The Emscripten module is "thenable" and resolves to itself, which would make awaiting it loop forever:
+    // wait for its runtime via then() with a callback that ignores the value, then remove then().
+    if (typeof c.then === "function") await new Promise(r => c.then(() => r()));
+    else if (!c.Mat) await new Promise(r => { c.onRuntimeInitialized = r; });
+    delete c.then;
+    return c;
+  }).catch(e => { cvReady = null; throw e; });
+}
+const orderQuad = q => {                         // → top-left, top-right, bottom-right, bottom-left
+  const s = q.map(p => p[0] + p[1]), d = q.map(p => p[1] - p[0]);
+  const at = (arr, f) => q[arr.indexOf(f(...arr))];
+  return [at(s, Math.min), at(d, Math.min), at(s, Math.max), at(d, Math.max)];
+};
+// Same rules that proved safe on the existing photos: big, roughly square, right-angled,
+// solid, and every side sits on a visible edge. Returns { quad, why } (quad null = leave photo whole).
+async function detectSleeve(src) {
+  const cv = await loadCV(), S = 320, k = S / Math.max(src.width, src.height);
+  const small = document.createElement("canvas"); small.width = Math.round(src.width * k); small.height = Math.round(src.height * k);
+  small.getContext("2d").drawImage(src, 0, 0, small.width, small.height);
+  const w = small.width, h = small.height, del = [];
+  const M = m => (del.push(m), m);
+  try {
+    const rgba = M(cv.imread(small)), rgb = M(new cv.Mat()); cv.cvtColor(rgba, rgb, cv.COLOR_RGBA2RGB);
+    const mask = M(new cv.Mat(h, w, cv.CV_8UC1, new cv.Scalar(cv.GC_PR_FGD)));
+    const b = Math.max(3, Math.round(.025 * Math.min(h, w))), c = Math.round(.25 * Math.min(h, w));
+    const md = mask.data;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (y < b || y >= h - b || x < b || x >= w - b) md[y * w + x] = cv.GC_PR_BGD;
+      else if (Math.abs(y - h / 2) < c && Math.abs(x - w / 2) < c) md[y * w + x] = cv.GC_FGD;
+    }
+    cv.grabCut(rgb, mask, new cv.Rect(0, 0, 1, 1), M(new cv.Mat()), M(new cv.Mat()), 5, cv.GC_INIT_WITH_MASK);
+    const fg = M(new cv.Mat(h, w, cv.CV_8UC1)); for (let i = 0; i < md.length; i++) fg.data[i] = (md[i] === 1 || md[i] === 3) ? 255 : 0;
+    cv.morphologyEx(fg, fg, cv.MORPH_CLOSE, M(cv.Mat.ones(9, 9, cv.CV_8U)));
+    cv.morphologyEx(fg, fg, cv.MORPH_OPEN, M(cv.Mat.ones(7, 7, cv.CV_8U)));
+    const cs = M(new cv.MatVector()), hier = M(new cv.Mat());
+    cv.findContours(fg, cs, hier, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+    let best = null, bestA = 0;
+    for (let i = 0; i < cs.size(); i++) { const ct = cs.get(i), a = cv.contourArea(ct); if (a > bestA) { bestA = a; best = ct; } else ct.delete(); }
+    if (!best) return { quad: null, why: "no clear sleeve" };
+    M(best);
+    const hull = M(new cv.Mat()); cv.convexHull(best, hull);
+    let q = null;
+    for (const eps of [.02, .03, .04, .06, .08]) {
+      const ap = M(new cv.Mat()); cv.approxPolyDP(hull, ap, eps * cv.arcLength(hull, true), true);
+      if (ap.rows === 4) { q = []; for (let i = 0; i < 4; i++) q.push([ap.data32S[i * 2], ap.data32S[i * 2 + 1]]); break; }
+    }
+    if (!q) { const r = cv.minAreaRect(best); q = cv.RotatedRect.points(r).map(p => [p.x, p.y]); }
+    q = orderQuad(q).map(([x, y]) => [Math.min(w - 1, Math.max(0, x)), Math.min(h - 1, Math.max(0, y))]);
+    const area = pts => Math.abs(pts.reduce((s, p, i) => { const n = pts[(i + 1) % 4]; return s + p[0] * n[1] - n[0] * p[1]; }, 0)) / 2;
+    const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const L = [0, 1, 2, 3].map(i => len(q[i], q[(i + 1) % 4]));
+    const qarea = area(q) / (w * h), solidity = bestA / (w * h) / Math.max(qarea, 1e-6), aspect = (L[0] + L[2]) / (L[1] + L[3]);
+    if (!(qarea > .12 && qarea < .985 && aspect > .75 && aspect < 1.33 && solidity > .9)) return { quad: null, why: "no clear sleeve" };
+    if (qarea > .94) return { quad: null, why: "already tight" };
+    const angles = [0, 1, 2, 3].map(i => { const p = q[i], a = q[(i + 3) % 4], b = q[(i + 1) % 4];
+      const u = [a[0] - p[0], a[1] - p[1]], v = [b[0] - p[0], b[1] - p[1]];
+      return Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(...u) * Math.hypot(...v) + 1e-6)))) * 180 / Math.PI; });
+    if (Math.max(...angles.map(a => Math.abs(a - 90))) > 14 || !(L[0] / L[2] > .8 && L[0] / L[2] < 1.25 && L[1] / L[3] > .8 && L[1] / L[3] < 1.25))
+      return { quad: null, why: "not rectangular" };
+    // Edge support, measured on a 640px copy
+    const k2 = Math.min(1, 640 / Math.max(src.width, src.height)), ec = document.createElement("canvas");
+    ec.width = Math.round(src.width * k2); ec.height = Math.round(src.height * k2); ec.getContext("2d").drawImage(src, 0, 0, ec.width, ec.height);
+    const g = M(new cv.Mat()); cv.cvtColor(M(cv.imread(ec)), g, cv.COLOR_RGBA2GRAY); cv.GaussianBlur(g, g, new cv.Size(5, 5), 0);
+    const gx = M(new cv.Mat()), gy = M(new cv.Mat()), mag = M(new cv.Mat());
+    cv.Sobel(g, gx, cv.CV_32F, 1, 0); cv.Sobel(g, gy, cv.CV_32F, 0, 1); cv.magnitude(gx, gy, mag);
+    const W = ec.width, H = ec.height, md2 = mag.data32F, sample = [];
+    for (let i = 0; i < md2.length; i += 7) sample.push(md2[i]);
+    sample.sort((a, b) => a - b); const thr = sample[Math.floor(sample.length * .85)];
+    const qe = q.map(([x, y]) => [x / k * k2, y / k * k2]);
+    for (let i = 0; i < 4; i++) {
+      const a = qe[i], bb = qe[(i + 1) % 4], d = [bb[0] - a[0], bb[1] - a[1]], n = Math.hypot(...d) + 1e-6, nn = [-d[1] / n, d[0] / n];
+      const nearBorder = [a, bb].every(p => Math.min(p[0], p[1], W - 1 - p[0], H - 1 - p[1]) < .02 * Math.min(W, H));
+      if (nearBorder) continue;
+      let hits = 0; const N = 40;
+      for (let j = 0; j < N; j++) {
+        const t = .08 + .84 * j / (N - 1), px = a[0] + d[0] * t, py = a[1] + d[1] * t; let m = 0;
+        for (let o = -4; o <= 4; o++) { const x = Math.round(px + nn[0] * o), y = Math.round(py + nn[1] * o);
+          if (x >= 0 && x < W && y >= 0 && y < H) m = Math.max(m, md2[y * W + x]); }
+        hits += m > thr;
+      }
+      if (hits / N < .55) return { quad: null, why: "edges unsure" };
+    }
+    return { quad: q.map(([x, y]) => [x / k, y / k]), why: "sleeve found" };
+  } finally { del.forEach(m => { try { m.delete(); } catch {} }); }
+}
+// Straighten the chosen corners into a square
+async function warpQuad(src, quad, size) {
+  const out = document.createElement("canvas"); out.width = out.height = size;
+  try {
+    const cv = await loadCV(), m = cv.imread(src), dst = new cv.Mat();
+    const from = cv.matFromArray(4, 1, cv.CV_32FC2, quad.flat()), to = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, size, 0, size, size, 0, size]);
+    const T = cv.getPerspectiveTransform(from, to);
+    cv.warpPerspective(m, dst, T, new cv.Size(size, size), cv.INTER_CUBIC);
+    cv.imshow(out, dst); [m, dst, from, to, T].forEach(x => x.delete());
+  } catch {                                       // OpenCV unavailable (offline): plain crop of the corners' bounding box
+    const xs = quad.map(p => p[0]), ys = quad.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys);
+    out.getContext("2d").drawImage(src, x0, y0, Math.max(...xs) - x0, Math.max(...ys) - y0, 0, 0, size, size);
+  }
+  return out;
+}
+async function openCropper(src, cb) {
+  $("sheet").innerHTML = `<div class="crop"><div class="hint" id="cropMsg" style="margin-bottom:8px">Finding the sleeve edges…</div>
+    <div class="stage" id="stage"><canvas id="cropCv"></canvas><svg viewBox="0 0 100 100" preserveAspectRatio="none"><polygon id="cropPoly" fill="rgba(228,179,99,.12)" stroke="#e4b363" stroke-width=".6" vector-effect="non-scaling-stroke"/></svg></div>
+    <div class="row"><button class="btn ghost" id="cropWhole">Skip trim</button><button class="btn" id="cropUse">Use</button></div></div>`;
+  $("modal").classList.add("on");
+  const cvs = $("cropCv"); cvs.width = src.width; cvs.height = src.height; cvs.getContext("2d").drawImage(src, 0, 0);
+  // Fallback = centred square (no stretching), same as before trimming existed
+  const sd = Math.min(src.width, src.height), x0 = (src.width - sd) / 2, y0 = (src.height - sd) / 2;
+  const full = [[x0, y0], [x0 + sd, y0], [x0 + sd, y0 + sd], [x0, y0 + sd]];
+  let quad = full.map(p => [...p]);
+  const handles = quad.map(() => { const d = document.createElement("div"); d.className = "h"; $("stage").appendChild(d); return d; });
+  const draw = () => {
+    $("cropPoly").setAttribute("points", quad.map(([x, y]) => `${x / src.width * 100},${y / src.height * 100}`).join(" "));
+    handles.forEach((d, i) => { d.style.left = quad[i][0] / src.width * 100 + "%"; d.style.top = quad[i][1] / src.height * 100 + "%"; });
+  };
+  handles.forEach((d, i) => d.onpointerdown = e => {
+    e.preventDefault(); d.setPointerCapture(e.pointerId);
+    d.onpointermove = ev => { const r = cvs.getBoundingClientRect();
+      quad[i] = [Math.max(0, Math.min(src.width, (ev.clientX - r.left) / r.width * src.width)), Math.max(0, Math.min(src.height, (ev.clientY - r.top) / r.height * src.height))];
+      draw(); $("cropMsg").textContent = "Drag the corners to the sleeve's corners, then Use."; };
+    d.onpointerup = () => { d.onpointermove = null; };
+  });
+  draw();
+  const finish = async q => {
+    $("cropUse").disabled = $("cropWhole").disabled = true;
+    const big = await warpQuad(src, orderQuad(q), 1200), store = scaled(big, 600);
+    $("modal").classList.remove("on");
+    cb(store.toDataURL("image/jpeg", .8), big);
+  };
+  $("cropUse").onclick = () => finish(quad);
+  $("cropWhole").onclick = () => finish(full);
+  try {
+    const { quad: q } = await detectSleeve(src);
+    if (q) { quad = q; $("cropMsg").textContent = "Trimmed to the sleeve. Adjust the corners if needed, then Use."; }
+    else $("cropMsg").textContent = "Couldn't find the edges for sure. Drag the corners to the sleeve, or Skip trim.";
+  } catch { $("cropMsg").textContent = "Drag the corners to the sleeve's corners, then Use."; }
+  draw();
 }
 function showPhoto(url) {
   $("preview").innerHTML = `<div class="cover"><img src="${url}"></div>
